@@ -875,13 +875,18 @@ def _launch_impl(
             allow_cached_direct_ip=False,
         )
         has_proxy_country = bool(str(proxy.get("country") or "").strip())
+        custom_webrtc_ip = (
+            str(profile["webrtc_public_ip"] or "").strip()
+            if "webrtc_public_ip" in profile.keys()
+            else ""
+        )
         needs_proxy_geo = (
             auto_refreshed_proxy
             or (
                 (locale_auto_flag or not effective_language or not effective_timezone)
                 and ((not px_lang and not has_proxy_country) or not px_tz)
             )
-            or (profile["webrtc_policy"] == "proxy" and not str(proxy.get("exit_ip") or "").strip())
+            or (profile["webrtc_policy"] == "proxy" and not custom_webrtc_ip and not str(proxy.get("exit_ip") or "").strip())
             or (
                 profile["geolocation"] == "auto"
                 and proxy.get("latitude") is None
@@ -985,10 +990,18 @@ def _launch_impl(
 
     webrtc_policy = profile["webrtc_policy"] or "standard"
     webrtc_public_ip = ""
-    if webrtc_policy == "proxy" and proxy:
-        candidate_ip = (proxy.get("exit_ip") or "").strip()
-        if candidate_ip:
-            webrtc_public_ip = candidate_ip
+    if webrtc_policy == "proxy":
+        custom_webrtc_ip = (
+            str(profile["webrtc_public_ip"] or "").strip()
+            if "webrtc_public_ip" in profile.keys()
+            else ""
+        )
+        if custom_webrtc_ip:
+            webrtc_public_ip = custom_webrtc_ip
+        elif proxy:
+            candidate_ip = (proxy.get("exit_ip") or "").strip()
+            if candidate_ip:
+                webrtc_public_ip = candidate_ip
     startup_urls = json.loads(profile["startup_urls"] or "[]")
     hibernated_tabs_raw = json.loads(profile["hibernated_tabs"] or "[]") if profile["hibernated_at"] else []
     restored_hib_urls = []
@@ -1152,7 +1165,7 @@ def _launch_impl(
             raise LaunchError("PROFILE_LOCKED", "该环境正在启动或运行")
         launch_fields = (
             "engine", "chromium_version", "local_fonts", "media_capture", "geolocation",
-            "geolocation_latitude", "geolocation_longitude", "geolocation_accuracy", "webrtc_policy",
+            "geolocation_latitude", "geolocation_longitude", "geolocation_accuracy", "webrtc_policy", "webrtc_public_ip",
             "headless", "chromium_user_agent", "chromium_js_heap_mb", "chromium_mute_audio",
             "chromium_renderer_limit", "hardware_reporting", "canvas_readback", "webgl_debug_info",
             "proxy_id", "startup_page", "startup_urls", "block_images", "browser_language",

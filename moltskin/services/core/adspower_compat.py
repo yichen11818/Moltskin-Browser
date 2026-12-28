@@ -56,6 +56,36 @@ MAX_BRIDGE_BODY_BYTES = 2 * 1024 * 1024  # 2 MiB
 _DIRECT_PROXY_TYPES = frozenset({"", "noproxy", "none", "no_proxy", "direct", "local"})
 
 
+def _parse_adspower_webrtc_fields(fp_cfg: dict[str, Any]) -> tuple[dict[str, str], str | None]:
+    """Map AdsPower ``fingerprint_config.webrtc`` (+ optional custom IP) onto Moltskin fields."""
+    out: dict[str, str] = {}
+    if "webrtc" in fp_cfg and fp_cfg.get("webrtc") is not None:
+        raw_mode = str(fp_cfg.get("webrtc") or "").strip().lower()
+        if raw_mode in ("disabled", "disable"):
+            out["webrtc_policy"] = "disabled"
+        elif raw_mode in ("proxy", "replace"):
+            out["webrtc_policy"] = "proxy"
+        elif raw_mode in ("forward", "disableudp", "proxy_udp", "proxy udp"):
+            # Chromium upstream does not tunnel P2P UDP over SOCKS5 UDP ASSOCIATE;
+            # map forward / proxy_udp honestly onto non-spoofed forward mode.
+            out["webrtc_policy"] = "forward"
+        elif raw_mode == "local":
+            out["webrtc_policy"] = "local"
+        elif raw_mode in ("standard", "default", ""):
+            out["webrtc_policy"] = "standard"
+        else:
+            return {}, f"Invalid webrtc mode: {fp_cfg.get('webrtc')}"
+    raw_ip = fp_cfg.get("webrtc_public_ip")
+    if raw_ip is None:
+        raw_ip = fp_cfg.get("webrtc_ip")
+    if raw_ip is not None:
+        try:
+            out["webrtc_public_ip"] = config.validate_webrtc_public_ip(str(raw_ip))
+        except ValueError as exc:
+            return {}, str(exc)
+    return out, None
+
+
 def _ok(data: Any = None, msg: str = "success") -> dict[str, Any]:
     out: dict[str, Any] = {"code": 0, "msg": msg}
     if data is not None:
@@ -460,6 +490,9 @@ def op_user_create(payload: dict[str, Any] | None = None) -> dict[str, Any]:
             custom_ua = config.validate_chromium_user_agent(custom_ua)
         except ValueError as exc:
             return _err(f"Invalid User-Agent: {exc}")
+    webrtc_updates, webrtc_err = _parse_adspower_webrtc_fields(fp_cfg)
+    if webrtc_err:
+        return _err(webrtc_err)
 
     parsed_cookies: list[dict[str, Any]] = []
     if body.get("cookie") not in (None, "", []):
@@ -510,14 +543,14 @@ def op_user_create(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         conn.execute(
             "INSERT INTO profiles(id, name, group_id, proxy_id, tags, remark, os, "
             "fingerprint, user_data_dir, headless, status, created_at, updated_at, sort_order, "
-            "engine, local_fonts, media_capture, geolocation, webrtc_policy, "
+            "engine, local_fonts, media_capture, geolocation, webrtc_policy, webrtc_public_ip, "
             "startup_page, startup_urls, block_images, "
             "social_platform, account_username, account_password, totp_secret, "
             "chromium_hardware_concurrency, chromium_device_memory, "
             "browser_language, browser_timezone, locale_auto, browser_window_size, chromium_screen, "
             "chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, chromium_user_agent) "
             "VALUES (?, ?, ?, ?, '[]', ?, 'native', '{}', ?, 0, 'ready', ?, ?, ?, 'chromium', "
-            "?, 'standard', ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, '', '', 1, ?, ?, ?, ?, ?, ?, ?)",
+            "?, 'standard', ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, '', '', 1, ?, ?, ?, ?, ?, ?, ?)",
             (
                 profile_id,
                 final_name,
@@ -530,7 +563,8 @@ def op_user_create(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                 next_ord,
                 eff_local_fonts,
                 preset.get("geolocation") or "standard",
-                eff_webrtc,
+                webrtc_updates.get("webrtc_policy") or eff_webrtc,
+                webrtc_updates.get("webrtc_public_ip") or "",
                 "custom" if startup_urls else "default",
                 json.dumps(startup_urls, ensure_ascii=False),
                 acc_user,
@@ -625,6 +659,13 @@ def op_user_update(
             if should_upd:
                 updates.append("proxy_id=?")
                 vals.append(px_id)
+        if isinstance(body.get("fingerprint_config"), dict):
+            webrtc_updates, webrtc_err = _parse_adspower_webrtc_fields(body["fingerprint_config"])
+            if webrtc_err:
+                return _err(webrtc_err)
+            for col_name, col_val in webrtc_updates.items():
+                updates.append(f"{col_name}=?")
+                vals.append(col_val)
 
         conn.execute(f"UPDATE profiles SET {', '.join(updates)} WHERE id=?", (*vals, pid))
 

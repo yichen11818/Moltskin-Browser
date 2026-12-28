@@ -442,20 +442,20 @@ def create_profile(payload: NewProfile):
                     "INSERT INTO profiles(id, name, group_id, proxy_id, tags, remark, os, "
                     "fingerprint, user_data_dir, headless, status, created_at, updated_at, "
                     "engine, chromium_version, local_fonts, media_capture, geolocation, "
-                    "geolocation_latitude, geolocation_longitude, geolocation_accuracy, webrtc_policy, "
+                    "geolocation_latitude, geolocation_longitude, geolocation_accuracy, webrtc_policy, webrtc_public_ip, "
                     "startup_page, startup_urls, block_images, "
                     "social_platform, account_username, account_password, totp_secret, email_profile_id, sms_phone, badge_text, badge_color, "
                     "chromium_js_heap_mb, chromium_mute_audio, chromium_renderer_limit, "
                     "chromium_hardware_concurrency, chromium_device_memory, "
                     "browser_language, browser_timezone, locale_auto, browser_window_size, chromium_screen, chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, chromium_speech_factory_only, chromium_user_agent, "
                     "preview_platform, preview_platform_version, preview_architecture, canvas_readback, webgl_debug_info, hardware_reporting, external_id) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (profile_id, effective.name.strip(), effective.group_id or None, effective.proxy_id or None,
                      json.dumps(effective.tags, ensure_ascii=False), effective.remark,
                      "native",
                      "{}", str(user_data_dir), int(effective.headless),
                      ts, ts, "chromium", effective.chromium_version, effective.local_fonts, effective.media_capture, effective.geolocation,
-                     effective.geolocation_latitude, effective.geolocation_longitude, float(effective.geolocation_accuracy or 0), effective_webrtc,
+                     effective.geolocation_latitude, effective.geolocation_longitude, float(effective.geolocation_accuracy or 0), effective_webrtc, effective.webrtc_public_ip,
                      effective.startup_page, json.dumps(effective.startup_urls, ensure_ascii=False), int(effective.block_images),
                      norm_plat, (effective.account_username or "").strip(), enc_acc_pwd, clean_totp, bound_email_id, bound_sms_phone, clean_badge_text, clean_badge_color,
                      effective.chromium_js_heap_mb,
@@ -905,16 +905,17 @@ def duplicate_profile(
             conn.execute(
                 "INSERT INTO profiles(id, name, group_id, proxy_id, tags, remark, os, "
                 "fingerprint, user_data_dir, headless, status, created_at, updated_at, engine, chromium_version, local_fonts, media_capture, "
-                "geolocation, geolocation_latitude, geolocation_longitude, geolocation_accuracy, webrtc_policy, "
+                "geolocation, geolocation_latitude, geolocation_longitude, geolocation_accuracy, webrtc_policy, webrtc_public_ip, "
                 "startup_page, startup_urls, block_images, chromium_js_heap_mb, chromium_mute_audio, chromium_renderer_limit, "
                 "chromium_hardware_concurrency, chromium_device_memory, "
                 "browser_language, browser_timezone, locale_auto, browser_window_size, chromium_screen, chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, chromium_speech_factory_only, chromium_user_agent, "
                 "preview_platform, preview_platform_version, preview_architecture, canvas_readback, webgl_debug_info, hardware_reporting, badge_text, badge_color) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (new_profile_id, name, row["group_id"], row["proxy_id"], row["tags"], row["remark"], "native",
                  "{}", str(user_data_dir), row["headless"], ts, ts,
                  "chromium", row["chromium_version"], row["local_fonts"], row["media_capture"], row["geolocation"],
                  row["geolocation_latitude"], row["geolocation_longitude"], row["geolocation_accuracy"], row["webrtc_policy"],
+                 row["webrtc_public_ip"] if "webrtc_public_ip" in row.keys() else "",
                  row["startup_page"], row["startup_urls"], row["block_images"], row["chromium_js_heap_mb"], row["chromium_mute_audio"],
                  row["chromium_renderer_limit"], hw_cores, hw_mem,
                  row["browser_language"], row["browser_timezone"], row_locale_auto, hw_window,

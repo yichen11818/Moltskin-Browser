@@ -174,6 +174,11 @@ def serialize_profile(
         "geolocation_longitude": row["geolocation_longitude"],
         "geolocation_accuracy": float(row["geolocation_accuracy"] or 0),
         "webrtc_policy": row["webrtc_policy"],
+        "webrtc_public_ip": (
+            str(row["webrtc_public_ip"] or "")
+            if "webrtc_public_ip" in row.keys()
+            else ""
+        ),
         "hardware_reporting": row["hardware_reporting"],
         "canvas_readback": row["canvas_readback"],
         "webgl_debug_info": row["webgl_debug_info"],
@@ -452,6 +457,8 @@ def _check_engine_options(
         window.geolocation_latitude is None or window.geolocation_longitude is None
     ):
         message = "自定义定位模式必须同时填写纬度和经度"
+    elif window.webrtc_policy not in config.CHROMIUM_WEBRTC_POLICIES:
+        message = "未知的 WebRTC 策略设置"
     elif window.chromium_js_heap_mb and window.chromium_js_heap_mb not in config.CHROMIUM_JS_HEAP_LIMITS:
         message = "不支持的 JavaScript 堆内存设置"
     elif window.chromium_renderer_limit and window.chromium_renderer_limit not in config.CHROMIUM_RENDERER_LIMITS:

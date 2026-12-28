@@ -1069,7 +1069,7 @@
           <div class="aia-kv"><span class="aia-kv-k">代理路由</span><span class="aia-kv-v" title="${esc(proxyText)}">${esc(proxyText)}</span></div>
           <div class="aia-kv"><span class="aia-kv-k">伪装时区</span><span class="aia-kv-v">${esc(tzText)}</span></div>
           <div class="aia-kv"><span class="aia-kv-k">指纹画像</span><span class="aia-kv-v">${esc(fpText)}</span></div>
-          <div class="aia-kv"><span class="aia-kv-k">WebRTC</span><span class="aia-kv-v ${acc.webrtc_policy === "proxy" || acc.webrtc_policy === "disabled" ? "ok" : "warn"}">${acc.webrtc_policy === "proxy" ? "仅走代理" : (acc.webrtc_policy === "disabled" ? "已禁用" : "标准")}</span></div>
+          <div class="aia-kv"><span class="aia-kv-k">WebRTC</span><span class="aia-kv-v ${acc.webrtc_policy === "proxy" || acc.webrtc_policy === "disabled" || acc.webrtc_policy === "forward" ? "ok" : "warn"}">${acc.webrtc_policy === "proxy" ? "仅走代理" : (acc.webrtc_policy === "disabled" ? "已禁用" : (acc.webrtc_policy === "forward" ? "转发" : (acc.webrtc_policy === "local" ? "本地真实" : "标准")))}</span></div>
         </div>
       </div>
 

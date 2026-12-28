@@ -67,10 +67,10 @@ moltskin/services/core/main.py       FastAPI 入口、认证中间件与路由�
   - 引擎、内核版本、UA
   - 网站首选语言、时区、启动窗口大小
   - 屏幕预设、平台预设、WebGL 显卡预设
-  - 字体、媒体、定位、Canvas、WebGL 调试信息
+  - 字体、媒体、定位、WebRTC 策略与自定义公网 IP、Canvas、WebGL 调试信息
   - Canvas/Audio 噪声
   - 硬件并发数/设备内存、硬件报告上限、渲染进程、JS 堆
-- 导入导出格式当前为 **17**。
+- 导入导出格式当前为 **18**。
 - 修改环境字段必须同步检查：
   1. `main.py` 模型
   2. `db.py` 新库 schema 和迁移

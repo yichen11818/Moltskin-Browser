@@ -34,6 +34,7 @@ def settings() -> dict:
         "geolocation_longitude": -118.2437,
         "geolocation_accuracy": 22.5,
         "webrtc_policy": "proxy",
+        "webrtc_public_ip": "198.51.100.42",
         "hardware_reporting": "limited",
         "canvas_readback": "blocked",
         "webgl_debug_info": "blocked",
@@ -122,13 +123,13 @@ def test_all_settings_survive_duplicate_export_and_import(api):
     assert_settings(duplicated.json()["data"], expected)
 
     exported = api.get("/api/v1/export/profiles").raise_for_status().json()
-    assert exported["version"] == 17
+    assert exported["version"] == 18
     item = next(item for item in exported["profiles"] if item["name"] == "contract source")
     for key, value in expected.items():
         assert item[key] == value, (key, item.get(key), value)
 
     restored_item = {**item, "name": "contract restored"}
-    imported = api.post("/api/v1/import/profiles", json={"version": 17, "profiles": [restored_item]})
+    imported = api.post("/api/v1/import/profiles", json={"version": 18, "profiles": [restored_item]})
     assert imported.status_code == 200, imported.text
     assert imported.json()["data"]["created"] == 1
     profiles = api.get("/api/v1/profiles").raise_for_status().json()["data"]["items"]
@@ -143,7 +144,7 @@ def test_profile_migration_adds_current_columns_and_upgrades_checks(api):
                        "chromium_speech_factory_only",
                        "chromium_hardware_concurrency", "chromium_device_memory",
                        "geolocation_latitude", "geolocation_longitude", "geolocation_accuracy",
-                       "webrtc_policy", "startup_urls"):
+                       "webrtc_policy", "webrtc_public_ip", "startup_urls"):
             conn.execute(f"ALTER TABLE profiles DROP COLUMN {column}")
     db.init_db()
     with db.session() as conn:
@@ -154,14 +155,15 @@ def test_profile_migration_adds_current_columns_and_upgrades_checks(api):
             "chromium_speech_factory_only",
             "chromium_hardware_concurrency", "chromium_device_memory",
             "geolocation_latitude", "geolocation_longitude", "geolocation_accuracy",
-            "webrtc_policy", "startup_urls"} <= columns
+            "webrtc_policy", "webrtc_public_ip", "startup_urls"} <= columns
     assert {"latitude", "longitude"} <= proxy_columns
 
     created = api.post("/api/v1/profiles", json={
         "name": "migrated check modes",
         "engine": "chromium",
         "geolocation": "auto",
-        "webrtc_policy": "proxy",
+        "webrtc_policy": "forward",
+        "webrtc_public_ip": "198.51.100.77",
         "startup_page": "restore",
     })
     assert created.status_code == 201, created.text

@@ -5905,7 +5905,14 @@
     "链路：": "Chain: ",
     "静态住宅 / 落地 IP": "Static Residential / Landing IP",
     "（如本机 Clash Verge": "(e.g. local Clash Verge ",
-    "，手动填端口时也": ", and when specifying a port manually, "
+    "，手动填端口时也": ", and when specifying a port manually, ",
+    "转发模式（仅默认公网接口 / 代理转发，不合成假 IP）": "Chuyển tiếp (giao diện công khai mặc định / qua proxy, không tạo IP giả)",
+    "本地真实接口（放行直连，挂代理有泄露风险）": "Giao diện cục bộ thật (cho phép kết nối trực tiếp; có rủi ro lộ IP khi dùng proxy)",
+    "自定义 WebRTC 公网 IP（可选）": "IP công khai WebRTC tùy chỉnh (tùy chọn)",
+    "留空自动跟随代理出口 IP（支持 IPv4 / IPv6）": "Để trống để tự động theo IP đầu ra của proxy (hỗ trợ IPv4 / IPv6)",
+    "仅在「按代理出口保护 WebRTC」模式下生效；留空时自动取所绑代理的出口 IP。": "Chỉ áp dụng ở chế độ bảo vệ WebRTC theo proxy; để trống sẽ tự động lấy IP đầu ra của proxy đã gắn.",
+    "转发模式（不合成假 IP）": "Chế độ chuyển tiếp (không tạo IP giả)",
+    "本地真实接口": "Giao diện cục bộ thật"
   },
   "tpl": [
     [

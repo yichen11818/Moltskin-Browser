@@ -197,9 +197,16 @@
               <select class="select" id="fWebrtcPolicy" aria-describedby="fWebrtcHint">
                 <option value="standard">标准（绑定代理时自动禁用非代理 UDP）</option>
                 <option value="proxy">按代理出口保护 WebRTC</option>
+                <option value="forward">转发模式（仅默认公网接口 / 代理转发，不合成假 IP）</option>
+                <option value="local">本地真实接口（放行直连，挂代理有泄露风险）</option>
                 <option value="disabled">始终禁用非代理 UDP</option>
               </select>
               <span class="hint" id="fWebrtcHint">IPv4 候选可显示配置的出口地址。IPv6 出口只使用实际分配的 TURN 中继，网站需要提供可用的 TURN 服务。</span>
+            </div>
+            <div class="field full" id="fWebrtcPublicIpWrap" hidden>
+              <label for="fWebrtcPublicIp">自定义 WebRTC 公网 IP（可选）</label>
+              <input class="input" id="fWebrtcPublicIp" type="text" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="留空自动跟随代理出口 IP（支持 IPv4 / IPv6）" aria-describedby="fWebrtcPublicIpHint">
+              <span class="hint" id="fWebrtcPublicIpHint">仅在「按代理出口保护 WebRTC」模式下生效；留空时自动取所绑代理的出口 IP。</span>
             </div>
           </div>
         </details>
@@ -406,6 +413,8 @@
         <select class="select" id="bWebrtcPolicy" aria-describedby="bWebrtcHint">
           <option value="standard">标准（绑定代理时自动禁用非代理 UDP）</option>
           <option value="proxy">按代理出口保护 WebRTC</option>
+          <option value="forward">转发模式（仅默认公网接口 / 代理转发，不合成假 IP）</option>
+          <option value="local">本地真实接口（放行直连，挂代理有泄露风险）</option>
           <option value="disabled">始终禁用非代理 UDP</option>
         </select>
         <span class="hint" id="bWebrtcHint">IPv6 出口需要网站提供可用的 TURN 中继。</span>

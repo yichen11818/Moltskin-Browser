@@ -1746,7 +1746,7 @@ def import_ai_environments(payload: dict[str, Any]) -> dict[str, Any]:
 
                 default_webrtc = "proxy" if eff_proxy_id else "standard"
                 c_webrtc = str(env.get("webrtc_policy") or default_webrtc)
-                if c_webrtc not in ("standard", "proxy", "disabled"):
+                if c_webrtc not in config.CHROMIUM_WEBRTC_POLICIES:
                     c_webrtc = default_webrtc
                 c_geo = str(env.get("geolocation") or "auto")
                 if c_geo not in ("standard", "blocked", "auto", "custom"):

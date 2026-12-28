@@ -770,6 +770,15 @@ function setEngineFields(prefix, saved = null) {
     if (proxyOpt) proxyOpt.disabled = !webrtcIpSupported;
     webrtcControl.disabled = locked || !state.engine;
   }
+  const webrtcIpInput = $(prefix + "WebrtcPublicIp");
+  const webrtcIpWrap = $(prefix + "WebrtcPublicIpWrap");
+  if (webrtcIpInput) {
+    if (saved) webrtcIpInput.value = saved.webrtc_public_ip || "";
+    webrtcIpInput.disabled = locked || !state.engine;
+  }
+  if (webrtcIpWrap && webrtcControl) {
+    webrtcIpWrap.hidden = webrtcControl.value !== "proxy";
+  }
   if (prefix === "f") {
     $("fPresetOsFamily").disabled = locked;
     $("fGenerateChromiumPreset").disabled = locked || Boolean(profileForm?.generatingPreset);
@@ -831,6 +840,8 @@ function engineSettings(prefix, creating) {
     }
     const webrtc = $(prefix + "WebrtcPolicy");
     if (webrtc && !webrtc.disabled) values.webrtc_policy = webrtc.value;
+    const webrtcIp = $(prefix + "WebrtcPublicIp");
+    if (webrtcIp && !webrtcIp.disabled) values.webrtc_public_ip = webrtcIp.value.trim();
     for (const field of chromiumPrivacyFields) {
       const control = $(prefix + field.control);
       if (!control.disabled) values[field.key] = control.value;
@@ -842,6 +853,12 @@ function engineSettings(prefix, creating) {
 $("fEngine").onchange = () => { clearPlatformPreview(); setEngineFields("f"); toggleGeoCustomFields("f"); renderPresetAction(); };
 $("fGeolocation").onchange = () => toggleGeoCustomFields("f");
 $("bGeolocation").onchange = () => toggleGeoCustomFields("b");
+if ($("fWebrtcPolicy")) {
+  $("fWebrtcPolicy").addEventListener("change", () => {
+    const wrap = $("fWebrtcPublicIpWrap");
+    if (wrap) wrap.hidden = $("fWebrtcPolicy").value !== "proxy";
+  });
+}
 for (const field of ["ChromiumPlatform", "ChromiumWebgl", "WebglDebugInfo"]) {
   $("b" + field).addEventListener("change", () => renderPresetHints("b"));
 }
@@ -960,6 +977,7 @@ async function openProfileModal(id = null, {engine = "chromium", section = "prof
       chromium_screen: pd.chromium_screen || "",
       chromium_webgl: pd.chromium_webgl || "",
       webrtc_policy: pd.webrtc_policy || "standard",
+      webrtc_public_ip: "",
       geolocation: pd.geolocation || "standard",
       local_fonts: pd.local_fonts || "restricted",
       block_images: Boolean(pd.block_images),

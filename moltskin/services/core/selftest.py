@@ -37,7 +37,7 @@ def run(profile: dict, proxy: dict | None = None) -> dict:
     effective_language = profile.get("browser_language") or ""
     geolocation_coords: tuple[float, float, float] | None = None
     webrtc_policy = profile.get("webrtc_policy") or "standard"
-    webrtc_public_ip = ""
+    webrtc_public_ip = str(profile.get("webrtc_public_ip") or "").strip() if webrtc_policy == "proxy" else ""
 
     if proxy:
         resolved_proxy = dict(proxy)
@@ -59,7 +59,7 @@ def run(profile: dict, proxy: dict | None = None) -> dict:
             proxy_server = chromium_proxy_server(resolved_proxy)
         effective_timezone = effective_timezone or resolved_proxy.get("timezone") or ""
         effective_language = effective_language or geoip.locale_for_country(resolved_proxy.get("country"))
-        if webrtc_policy == "proxy" and resolved_proxy.get("exit_ip"):
+        if webrtc_policy == "proxy" and not webrtc_public_ip and resolved_proxy.get("exit_ip"):
             webrtc_public_ip = str(resolved_proxy["exit_ip"]).strip()
 
     if profile.get("geolocation") == "custom":

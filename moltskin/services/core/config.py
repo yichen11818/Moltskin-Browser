@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from pathlib import Path, PureWindowsPath
 import stat
@@ -42,6 +43,7 @@ CHROMIUM_JS_HEAP_LIMITS = (256, 512, 1024)
 CHROMIUM_RENDERER_LIMITS = (2, 4, 8)
 CHROMIUM_HARDWARE_CONCURRENCY_VALUES = (4, 6, 8, 10, 11, 12, 14, 16, 18)
 CHROMIUM_DEVICE_MEMORY_VALUES = (2, 4, 8)
+CHROMIUM_WEBRTC_POLICIES = ("standard", "proxy", "forward", "local", "disabled")
 PreviewPlatform = Literal["Windows", "macOS", "Linux"]
 PreviewArchitecture = Literal["arm64", "x86_64"]
 PREVIEW_PLATFORMS = get_args(PreviewPlatform)
@@ -341,6 +343,22 @@ def validate_chromium_user_agent(value: str) -> str:
             or not value.isprintable() or value != value.strip()):
         raise ValueError("User-Agent 可留空，或填写最多 512 个可打印 ASCII 字符，首尾不能有空格。")
     return value
+
+
+def validate_webrtc_public_ip(value: str) -> str:
+    """Validate and canonicalize an optional custom IPv4/IPv6 address for WebRTC proxy mode."""
+    if not isinstance(value, str):
+        raise ValueError("WebRTC 公网 IP 格式无效")
+    raw = value.strip()
+    if not raw:
+        return ""
+    try:
+        address = ipaddress.ip_address(raw)
+        if isinstance(address, ipaddress.IPv6Address) and address.scope_id:
+            raise ValueError("scoped address")
+        return str(address)
+    except ValueError as exc:
+        raise ValueError("WebRTC 公网 IP 格式无效") from exc
 
 
 MAX_STARTUP_URLS = 10

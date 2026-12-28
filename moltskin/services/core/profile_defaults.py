@@ -113,8 +113,8 @@ def normalize_profile_defaults(raw: Any) -> dict[str, Any]:
     out["chromium_webgl"] = "" if hw_mode != "manual" else webgl
 
     webrtc = str(raw.get("webrtc_policy") or "standard").strip().lower()
-    if webrtc not in ("standard", "proxy", "disabled"):
-        raise ValueError("默认 WebRTC 策略仅支持 standard、proxy 或 disabled。")
+    if webrtc not in config.CHROMIUM_WEBRTC_POLICIES:
+        raise ValueError("默认 WebRTC 策略仅支持 standard、proxy、forward、local 或 disabled。")
     out["webrtc_policy"] = webrtc
 
     geo = str(raw.get("geolocation") or "standard").strip().lower()
@@ -169,7 +169,7 @@ def normalize_new_profile_policies(
     defs = defaults if defaults is not None else get_profile_defaults()
 
     raw_webrtc = str(webrtc_policy or defs.get("webrtc_policy") or "standard").strip().lower()
-    if raw_webrtc not in ("standard", "proxy", "disabled"):
+    if raw_webrtc not in config.CHROMIUM_WEBRTC_POLICIES:
         raw_webrtc = "standard"
     if has_proxy:
         eff_webrtc = "proxy" if (raw_webrtc == "standard" and can_auto_webrtc) else raw_webrtc

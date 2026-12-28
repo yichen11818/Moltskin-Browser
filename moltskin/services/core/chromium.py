@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 import hashlib
-import ipaddress
 import json
 import math
 import os
@@ -221,7 +220,7 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
         raise ValueError("未知的摄像头与麦克风访问设置")
     if geolocation not in ("standard", "blocked", "auto", "custom"):
         raise ValueError("未知的地理位置访问设置")
-    if webrtc_policy not in ("standard", "proxy", "disabled"):
+    if webrtc_policy not in config.CHROMIUM_WEBRTC_POLICIES:
         raise ValueError("未知的 WebRTC 策略设置")
     if hardware_reporting not in ("standard", "limited"):
         raise ValueError("未知的硬件信息设置")
@@ -264,15 +263,7 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
                 or not math.isfinite(lon) or not -180.0 <= lon <= 180.0
                 or not math.isfinite(acc) or not 0.0 < acc <= 100000.0):
             raise ValueError("地理位置经纬度或精度范围无效")
-    canonical_webrtc_ip = ""
-    if webrtc_public_ip:
-        try:
-            address = ipaddress.ip_address(webrtc_public_ip.strip())
-            if isinstance(address, ipaddress.IPv6Address) and address.scope_id:
-                raise ValueError("scoped address")
-            canonical_webrtc_ip = str(address)
-        except ValueError as exc:
-            raise ValueError("WebRTC 公网 IP 格式无效") from exc
+    canonical_webrtc_ip = config.validate_webrtc_public_ip(webrtc_public_ip)
     config.validate_chromium_user_agent(chromium_user_agent)
     binary, version, capabilities = resolve_build(chromium_version)
     check_access_policies(
@@ -378,12 +369,25 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
         args.append("--moltskin-brand-full-version=" + brand_versions[1])
     if proxy_server:
         args.append(f"--proxy-server={proxy_server}")
-    if proxy_server or webrtc_policy in ("proxy", "disabled"):
+    webrtc_handling_policy = ""
+    if webrtc_policy == "local":
+        # Explicit opt-in to Chromium's default real local/public interfaces, even with a proxy.
+        webrtc_handling_policy = ""
+    elif webrtc_policy in ("proxy", "disabled"):
         # Do not let WebRTC bypass the profile proxy with direct UDP/STUN.
+        webrtc_handling_policy = "disable_non_proxied_udp"
+    elif webrtc_policy == "forward":
+        # Forward real WebRTC without synthesized srflx candidates: stay proxy-bound when a proxy
+        # is attached (TCP/TURN-TCP through proxy) or restrict to the default public interface on direct links.
+        webrtc_handling_policy = "disable_non_proxied_udp" if proxy_server else "default_public_interface_only"
+    elif proxy_server:
+        # standard + proxy keeps leak-safe default protection.
+        webrtc_handling_policy = "disable_non_proxied_udp"
+    if webrtc_handling_policy:
         # The chrome policy switch is the one that actually reaches the
         # PeerConnection manager; the force switch covers embedders/tests.
-        args.append("--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
-        args.append("--webrtc-ip-handling-policy=disable_non_proxied_udp")
+        args.append(f"--force-webrtc-ip-handling-policy={webrtc_handling_policy}")
+        args.append(f"--webrtc-ip-handling-policy={webrtc_handling_policy}")
     if webrtc_policy == "proxy" and canonical_webrtc_ip:
         if ":" in canonical_webrtc_ip and WEBRTC_IPV6_RELAY_CAPABILITY not in capabilities:
             raise ValueError("当前内核不支持 IPv6 WebRTC 中继保护，请更新内核")

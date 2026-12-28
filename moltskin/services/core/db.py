@@ -97,7 +97,8 @@ CREATE TABLE IF NOT EXISTS profiles (
   geolocation_latitude REAL,
   geolocation_longitude REAL,
   geolocation_accuracy REAL NOT NULL DEFAULT 0,
-  webrtc_policy    TEXT NOT NULL DEFAULT 'standard' CHECK (webrtc_policy IN ('standard','proxy','disabled')),
+  webrtc_policy    TEXT NOT NULL DEFAULT 'standard' CHECK (webrtc_policy IN ('standard','proxy','forward','local','disabled')),
+  webrtc_public_ip TEXT NOT NULL DEFAULT '',
   hardware_reporting TEXT NOT NULL DEFAULT 'standard' CHECK (hardware_reporting IN ('standard','limited')),
   canvas_readback  TEXT NOT NULL DEFAULT 'standard' CHECK (canvas_readback IN ('standard','blocked')),
   webgl_debug_info TEXT NOT NULL DEFAULT 'standard' CHECK (webgl_debug_info IN ('standard','blocked')),
@@ -841,6 +842,12 @@ def _inspect_db_state(db_path: Path) -> str:
             if not expected_cols.issubset(actual_cols):
                 return "needs_migration"
         if conn.execute("SELECT 1 FROM profiles WHERE engine != 'chromium' LIMIT 1").fetchone():
+            return "needs_migration"
+        profile_ddl_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='profiles'"
+        ).fetchone()
+        profile_ddl = (profile_ddl_row["sql"] if profile_ddl_row else "") or ""
+        if profile_ddl and ("'forward'" not in profile_ddl or "'local'" not in profile_ddl):
             return "needs_migration"
         if "trashed_profiles" in existing_tables and conn.execute(
             "SELECT 1 FROM trashed_profiles WHERE engine != 'chromium' LIMIT 1"
@@ -2300,7 +2307,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "geolocation_latitude": "REAL",
         "geolocation_longitude": "REAL",
         "geolocation_accuracy": "REAL NOT NULL DEFAULT 0",
-        "webrtc_policy": "TEXT NOT NULL DEFAULT 'standard' CHECK (webrtc_policy IN ('standard','proxy','disabled'))",
+        "webrtc_policy": "TEXT NOT NULL DEFAULT 'standard' CHECK (webrtc_policy IN ('standard','proxy','forward','local','disabled'))",
+        "webrtc_public_ip": "TEXT NOT NULL DEFAULT ''",
         "hardware_reporting": "TEXT NOT NULL DEFAULT 'standard' CHECK (hardware_reporting IN ('standard','limited'))",
         "canvas_readback": "TEXT NOT NULL DEFAULT 'standard' CHECK (canvas_readback IN ('standard','blocked'))",
         "webgl_debug_info": "TEXT NOT NULL DEFAULT 'standard' CHECK (webgl_debug_info IN ('standard','blocked'))",
@@ -2362,6 +2370,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "camoufox" in profile_ddl
         or "'auto'" not in profile_ddl
         or "'restore'" not in profile_ddl
+        or "'forward'" not in profile_ddl
+        or "'local'" not in profile_ddl
         or "DEFAULT 'windows'" in profile_ddl
         or has_legacy_rows
     ):
@@ -2391,7 +2401,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
                   geolocation_latitude REAL,
                   geolocation_longitude REAL,
                   geolocation_accuracy REAL NOT NULL DEFAULT 0,
-                  webrtc_policy    TEXT NOT NULL DEFAULT 'standard' CHECK (webrtc_policy IN ('standard','proxy','disabled')),
+                  webrtc_policy    TEXT NOT NULL DEFAULT 'standard' CHECK (webrtc_policy IN ('standard','proxy','forward','local','disabled')),
+                  webrtc_public_ip TEXT NOT NULL DEFAULT '',
                   hardware_reporting TEXT NOT NULL DEFAULT 'standard' CHECK (hardware_reporting IN ('standard','limited')),
                   canvas_readback  TEXT NOT NULL DEFAULT 'standard' CHECK (canvas_readback IN ('standard','blocked')),
                   webgl_debug_info TEXT NOT NULL DEFAULT 'standard' CHECK (webgl_debug_info IN ('standard','blocked')),
@@ -2430,6 +2441,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
                   store_guard_enabled INTEGER NOT NULL DEFAULT 0 CHECK (store_guard_enabled IN (0,1)),
                   bound_exit_ip    TEXT NOT NULL DEFAULT '',
                   external_id      TEXT NOT NULL DEFAULT '',
+                  sort_order       INTEGER NOT NULL DEFAULT 0,
                   browser_version  TEXT,
                   fingerprint      TEXT NOT NULL DEFAULT '{}',
                   user_data_dir    TEXT NOT NULL,

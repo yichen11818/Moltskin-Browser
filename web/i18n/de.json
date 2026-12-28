@@ -5905,7 +5905,14 @@
     "链路：": "Chain: ",
     "静态住宅 / 落地 IP": "Static Residential / Landing IP",
     "（如本机 Clash Verge": "(e.g. local Clash Verge ",
-    "，手动填端口时也": ", and when specifying a port manually, "
+    "，手动填端口时也": ", and when specifying a port manually, ",
+    "转发模式（仅默认公网接口 / 代理转发，不合成假 IP）": "Weiterleitung (Standard-Öffentlich / Proxy ohne synthetische IP)",
+    "本地真实接口（放行直连，挂代理有泄露风险）": "Lokale echte Schnittstellen (direkt erlaubt; Leckrisiko bei Proxy)",
+    "自定义 WebRTC 公网 IP（可选）": "Benutzerdefinierte WebRTC-Public-IP (optional)",
+    "留空自动跟随代理出口 IP（支持 IPv4 / IPv6）": "Leer lassen für automatische Proxy-Exit-IP (IPv4 / IPv6)",
+    "仅在「按代理出口保护 WebRTC」模式下生效；留空时自动取所绑代理的出口 IP。": "Gilt nur im Proxy-WebRTC-Modus; leer lassen verwendet automatisch die Exit-IP des verbundenen Proxys.",
+    "转发模式（不合成假 IP）": "Weiterleitungsmodus (ohne synthetische IP)",
+    "本地真实接口": "Lokale echte Schnittstellen"
   },
   "tpl": [
     [

@@ -155,6 +155,11 @@ def _profile_export(ids: list[str] | None = None):
                 "geolocation_longitude": row["geolocation_longitude"],
                 "geolocation_accuracy": float(row["geolocation_accuracy"] or 0),
                 "webrtc_policy": row["webrtc_policy"],
+                "webrtc_public_ip": (
+                    str(row["webrtc_public_ip"] or "")
+                    if "webrtc_public_ip" in row.keys()
+                    else ""
+                ),
                 "hardware_reporting": row["hardware_reporting"],
                 "canvas_readback": row["canvas_readback"],
                 "webgl_debug_info": row["webgl_debug_info"],
@@ -203,6 +208,12 @@ def _profile_export(ids: list[str] | None = None):
         )
     version = 1
     if any(
+        item["webrtc_policy"] in ("forward", "local")
+        or item["webrtc_public_ip"]
+        for item in items
+    ):
+        version = 18
+    elif any(
         item["geolocation"] in ("auto", "custom")
         or item["geolocation_latitude"] is not None
         or item["geolocation_longitude"] is not None
@@ -324,12 +335,12 @@ def _store_import_profile(item: Any) -> str:
             conn.execute(
                 "INSERT INTO profiles(id, name, group_id, proxy_id, tags, remark, os, fingerprint, "
                 "user_data_dir, headless, status, created_at, updated_at, engine, chromium_version, local_fonts, media_capture, "
-                "geolocation, geolocation_latitude, geolocation_longitude, geolocation_accuracy, webrtc_policy, "
+                "geolocation, geolocation_latitude, geolocation_longitude, geolocation_accuracy, webrtc_policy, webrtc_public_ip, "
                 "startup_page, startup_urls, block_images, chromium_js_heap_mb, chromium_mute_audio, chromium_renderer_limit, "
                 "chromium_hardware_concurrency, chromium_device_memory, "
                 "browser_language, browser_timezone, browser_window_size, chromium_screen, chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, chromium_speech_factory_only, chromium_user_agent, "
                 "preview_platform, preview_platform_version, preview_architecture, canvas_readback, webgl_debug_info, hardware_reporting, badge_text, badge_color) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     profile_id,
                     name,
@@ -352,6 +363,7 @@ def _store_import_profile(item: Any) -> str:
                     item.geolocation_longitude,
                     float(item.geolocation_accuracy or 0),
                     item.webrtc_policy,
+                    item.webrtc_public_ip,
                     item.startup_page,
                     json.dumps(item.startup_urls, ensure_ascii=False),
                     int(item.block_images),

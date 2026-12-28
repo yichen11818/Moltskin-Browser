@@ -59,6 +59,7 @@ _PROFILE_SYNC_FIELDS = (
     "geolocation_longitude",
     "geolocation_accuracy",
     "webrtc_policy",
+    "webrtc_public_ip",
     "hardware_reporting",
     "canvas_readback",
     "webgl_debug_info",
@@ -886,7 +887,7 @@ def _upsert_profile_from_manifest(
                     chromium_version=?, chromium_user_agent=?, preview_platform=?, preview_platform_version=?,
                     preview_architecture=?, local_fonts=?, media_capture=?, geolocation=?,
                     geolocation_latitude=?, geolocation_longitude=?, geolocation_accuracy=?,
-                    webrtc_policy=?, hardware_reporting=?, canvas_readback=?, webgl_debug_info=?,
+                    webrtc_policy=?, webrtc_public_ip=?, hardware_reporting=?, canvas_readback=?, webgl_debug_info=?,
                     chromium_js_heap_mb=?, chromium_mute_audio=?, chromium_renderer_limit=?,
                     chromium_hardware_concurrency=?, chromium_device_memory=?,
                     browser_language=?, browser_timezone=?, locale_auto=?, browser_window_size=?,
@@ -907,7 +908,7 @@ def _upsert_profile_from_manifest(
                     pfields.get("geolocation", "standard"),
                     pfields.get("geolocation_latitude"), pfields.get("geolocation_longitude"),
                     float(pfields.get("geolocation_accuracy") or 0),
-                    pfields.get("webrtc_policy", "standard"), pfields.get("hardware_reporting", "standard"),
+                    pfields.get("webrtc_policy", "standard"), pfields.get("webrtc_public_ip", ""), pfields.get("hardware_reporting", "standard"),
                     pfields.get("canvas_readback", "standard"), pfields.get("webgl_debug_info", "standard"),
                     int(pfields.get("chromium_js_heap_mb") or 0), int(pfields.get("chromium_mute_audio") or 0),
                     int(pfields.get("chromium_renderer_limit") or 0),
@@ -938,7 +939,7 @@ def _upsert_profile_from_manifest(
                     chromium_version, chromium_user_agent, preview_platform, preview_platform_version,
                     preview_architecture, local_fonts, media_capture, geolocation,
                     geolocation_latitude, geolocation_longitude, geolocation_accuracy,
-                    webrtc_policy, hardware_reporting, canvas_readback, webgl_debug_info,
+                    webrtc_policy, webrtc_public_ip, hardware_reporting, canvas_readback, webgl_debug_info,
                     chromium_js_heap_mb, chromium_mute_audio, chromium_renderer_limit,
                     chromium_hardware_concurrency, chromium_device_memory,
                     browser_language, browser_timezone, locale_auto, browser_window_size,
@@ -949,7 +950,7 @@ def _upsert_profile_from_manifest(
                     sms_phone, badge_text, badge_color, store_guard_enabled
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, 'native', '{}', ?, 0, 'ready', ?, ?, 'chromium',
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 """,
                 (
@@ -962,7 +963,7 @@ def _upsert_profile_from_manifest(
                     pfields.get("geolocation", "standard"),
                     pfields.get("geolocation_latitude"), pfields.get("geolocation_longitude"),
                     float(pfields.get("geolocation_accuracy") or 0),
-                    pfields.get("webrtc_policy", "standard"), pfields.get("hardware_reporting", "standard"),
+                    pfields.get("webrtc_policy", "standard"), pfields.get("webrtc_public_ip", ""), pfields.get("hardware_reporting", "standard"),
                     pfields.get("canvas_readback", "standard"), pfields.get("webgl_debug_info", "standard"),
                     int(pfields.get("chromium_js_heap_mb") or 0), int(pfields.get("chromium_mute_audio") or 0),
                     int(pfields.get("chromium_renderer_limit") or 0),

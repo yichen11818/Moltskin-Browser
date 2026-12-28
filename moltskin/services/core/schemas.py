@@ -19,9 +19,9 @@ Engine = Literal["chromium"]
 FontPolicy = Literal["standard", "restricted"]
 AccessPolicy = Literal["standard", "blocked"]
 GeolocationPolicy = Literal["standard", "blocked", "auto", "custom"]
-WebrtcPolicy = Literal["standard", "proxy", "disabled"]
+WebrtcPolicy = Literal["standard", "proxy", "forward", "local", "disabled"]
 StartupPage = Literal["default", "dashboard", "blank", "restore", "custom"]
-PROFILE_FORMAT_VERSION = 17
+PROFILE_FORMAT_VERSION = 18
 
 
 class PlatformPreviewSettings(BaseModel):
@@ -37,6 +37,7 @@ class ChromiumWindowSettings(PlatformPreviewSettings):
     geolocation_longitude: float | None = None
     geolocation_accuracy: float = 0.0
     webrtc_policy: WebrtcPolicy = "standard"
+    webrtc_public_ip: Annotated[str, AfterValidator(config.validate_webrtc_public_ip)] = ""
     hardware_reporting: Literal["standard", "limited"] = "standard"
     canvas_readback: AccessPolicy = "standard"
     webgl_debug_info: AccessPolicy = "standard"
