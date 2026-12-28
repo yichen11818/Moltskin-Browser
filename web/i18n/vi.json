@@ -5912,7 +5912,15 @@
     "留空自动跟随代理出口 IP（支持 IPv4 / IPv6）": "Để trống để tự động theo IP đầu ra của proxy (hỗ trợ IPv4 / IPv6)",
     "仅在「按代理出口保护 WebRTC」模式下生效；留空时自动取所绑代理的出口 IP。": "Chỉ áp dụng ở chế độ bảo vệ WebRTC theo proxy; để trống sẽ tự động lấy IP đầu ra của proxy đã gắn.",
     "转发模式（不合成假 IP）": "Chế độ chuyển tiếp (không tạo IP giả)",
-    "本地真实接口": "Giao diện cục bộ thật"
+    "本地真实接口": "Giao diện cục bộ thật",
+    "跟随默认": "Theo mặc định",
+    "开启（发送 DNT: 1）": "Bật (gửi DNT: 1)",
+    "关闭（不发送 DNT）": "Tắt (không gửi DNT)",
+    "控制 HTTP DNT 请求头与 navigator.doNotTrack，多数真实用户保持默认。": "Điều khiển header HTTP DNT và navigator.doNotTrack; đa số người dùng thật giữ mặc định.",
+    "GPU 硬件加速": "Tăng tốc phần cứng GPU",
+    "强制开启": "Bắt buộc bật",
+    "关闭硬件加速": "Tắt tăng tốc phần cứng",
+    "关闭后追加 --disable-gpu 并保留软件 WebGL 回退，适合多开省显存或远程桌面环境。": "Thêm --disable-gpu và giữ WebGL phần mềm dự phòng; phù hợp tiết kiệm VRAM khi mở nhiều cửa sổ hoặc máy tính từ xa."
   },
   "tpl": [
     [

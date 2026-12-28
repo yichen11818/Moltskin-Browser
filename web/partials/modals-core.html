@@ -221,6 +221,22 @@
             </div>
             <div class="field"><label for="fRendererLimit">渲染进程上限</label><select class="select" id="fRendererLimit" aria-describedby="fRendererHint"><option value="0">由 Chromium 分配</option></select><span class="hint" id="fRendererHint">限制用于渲染网页的进程数。站点隔离可能需要额外进程。</span></div>
             <div class="field"><label for="fHeapLimit">JS 老生代堆上限</label><select class="select" id="fHeapLimit" aria-describedby="fHeapHint"><option value="0">由 Chromium 分配</option></select><span class="hint" id="fHeapHint">限制长期存活的 JavaScript 对象占用的堆空间。</span></div>
+            <div class="field"><label for="fDoNotTrack">Do Not Track (DNT)</label>
+              <select class="select" id="fDoNotTrack" aria-describedby="fDoNotTrackHint">
+                <option value="default">跟随默认</option>
+                <option value="on">开启（发送 DNT: 1）</option>
+                <option value="off">关闭（不发送 DNT）</option>
+              </select>
+              <span class="hint" id="fDoNotTrackHint">控制 HTTP DNT 请求头与 navigator.doNotTrack，多数真实用户保持默认。</span>
+            </div>
+            <div class="field"><label for="fGpuMode">GPU 硬件加速</label>
+              <select class="select" id="fGpuMode" aria-describedby="fGpuModeHint">
+                <option value="default">跟随系统</option>
+                <option value="enabled">强制开启</option>
+                <option value="disabled">关闭硬件加速</option>
+              </select>
+              <span class="hint" id="fGpuModeHint">关闭后追加 --disable-gpu 并保留软件 WebGL 回退，适合多开省显存或远程桌面环境。</span>
+            </div>
             <p class="editor-note runtime-inspection"><a class="runtime-link" href="/runtime.html" target="_blank" rel="noopener">查看当前浏览器实测值</a><span>在目标窗口中打开，可读取该窗口的 UA、硬件并发数和设备内存。</span></p>
           </div>
         </details>

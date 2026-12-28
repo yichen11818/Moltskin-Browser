@@ -370,6 +370,10 @@ function renderEditorSettings() {
   const hardwareSummary = chromiumResourceFields.map(f => $("f" + f.control))
     .filter(control => Number(control.value)).map(control => control.selectedOptions[0].text);
   if ($("fHardwareReporting").value === "limited") hardwareSummary.unshift("硬件读数受限");
+  if ($("fGpuMode")?.value === "disabled") hardwareSummary.push("GPU 禁用");
+  else if ($("fGpuMode")?.value === "enabled") hardwareSummary.push("GPU 强制开启");
+  if ($("fDoNotTrack")?.value === "on") hardwareSummary.push("DNT: 1");
+  else if ($("fDoNotTrack")?.value === "off") hardwareSummary.push("DNT 关");
   $("fHardwareSummary").textContent = hardwareSummary.join(" · ") || "由 Chromium 分配";
   renderPresetHints("f");
   renderEditorPreset();
@@ -779,6 +783,16 @@ function setEngineFields(prefix, saved = null) {
   if (webrtcIpWrap && webrtcControl) {
     webrtcIpWrap.hidden = webrtcControl.value !== "proxy";
   }
+  const dntControl = $(prefix + "DoNotTrack");
+  if (dntControl) {
+    if (saved) dntControl.value = saved.chromium_do_not_track || "default";
+    dntControl.disabled = locked;
+  }
+  const gpuControl = $(prefix + "GpuMode");
+  if (gpuControl) {
+    if (saved) gpuControl.value = saved.chromium_gpu_mode || "default";
+    gpuControl.disabled = locked;
+  }
   if (prefix === "f") {
     $("fPresetOsFamily").disabled = locked;
     $("fGenerateChromiumPreset").disabled = locked || Boolean(profileForm?.generatingPreset);
@@ -842,6 +856,10 @@ function engineSettings(prefix, creating) {
     if (webrtc && !webrtc.disabled) values.webrtc_policy = webrtc.value;
     const webrtcIp = $(prefix + "WebrtcPublicIp");
     if (webrtcIp && !webrtcIp.disabled) values.webrtc_public_ip = webrtcIp.value.trim();
+    const dnt = $(prefix + "DoNotTrack");
+    if (dnt && !dnt.disabled) values.chromium_do_not_track = dnt.value;
+    const gpuMode = $(prefix + "GpuMode");
+    if (gpuMode && !gpuMode.disabled) values.chromium_gpu_mode = gpuMode.value;
     for (const field of chromiumPrivacyFields) {
       const control = $(prefix + field.control);
       if (!control.disabled) values[field.key] = control.value;
@@ -985,6 +1003,8 @@ async function openProfileModal(id = null, {engine = "chromium", section = "prof
       chromium_canvas_noise: Boolean(pd.chromium_canvas_noise),
       chromium_audio_noise: Boolean(pd.chromium_audio_noise),
       chromium_speech_factory_only: false,
+      chromium_do_not_track: "default",
+      chromium_gpu_mode: "default",
     };
   }
   $("fName").value = isEdit ? (p?.name || "") : "";

@@ -912,6 +912,27 @@ def _installed_major_version(chromium_version: str = "") -> str:
     return "159"
 
 
+def _installed_kernels_by_major() -> dict[str, str]:
+    """Return ``{major: highest_installed_version}`` for all locally installed Moltskin Chromium builds."""
+    try:
+        builds, default_ver, _ = chromium_native.build_catalog()
+    except Exception:  # noqa: BLE001
+        return {}
+    by_major: dict[str, list[str]] = {}
+    for ver in builds:
+        major = ver.split(".", 1)[0]
+        if major.isdigit():
+            by_major.setdefault(major, []).append(ver)
+    if default_ver:
+        def_major = default_ver.split(".", 1)[0]
+        if def_major.isdigit():
+            by_major.setdefault(def_major, []).append(default_ver)
+    out: dict[str, str] = {}
+    for major, vers in by_major.items():
+        out[major] = max(vers, key=lambda v: tuple(int(p) for p in v.split(".") if p.isdigit()))
+    return out
+
+
 def _reduced_user_agent(os_family: str, major: str, platform_spec: str = "") -> str:
     if os_family == "android":
         return (
@@ -1297,6 +1318,7 @@ def generate_chromium_preset(
     exclude_signatures: Iterable[str] | Mapping[str, int] | None = None,
     min_window_size: str = "",
     noise_mode: str = "stealth",
+    ua_versions: Iterable[str | int] | None = None,
 ) -> dict[str, Any]:
     """Generate a complete, spec-verified Chromium fingerprint bundle.
 
@@ -1400,7 +1422,23 @@ def generate_chromium_preset(
     screen = picked_cand["chromium_screen"]
     window_size = picked_cand["browser_window_size"]
     hw_sig = picked_cand["hardware_signature"]
-    major = _installed_major_version(chromium_version)
+    normalized_ua_versions = config.normalize_ua_versions(ua_versions) if ua_versions is not None else []
+    matched_chromium_version = ""
+    if normalized_ua_versions:
+        installed_by_major = _installed_kernels_by_major()
+        eligible_majors = [m for m in normalized_ua_versions if m in installed_by_major]
+        if eligible_majors:
+            major = rng.choice(eligible_majors)
+            matched_chromium_version = installed_by_major[major]
+            ua_version_matched_kernel = True
+        else:
+            # Never fabricate a fake mismatched major UA (e.g. Chrome 134 on a Chromium 159 engine):
+            # fall back honestly to the installed kernel major so UA/Sec-CH-UA stay engine-coherent.
+            major = _installed_major_version(chromium_version)
+            ua_version_matched_kernel = False
+    else:
+        major = _installed_major_version(chromium_version)
+        ua_version_matched_kernel = True
     ua = config.validate_chromium_user_agent(_reduced_user_agent(target_os, major, chosen_platform))
 
     # Align website language (and therefore Chromium's default SpeechSynthesis voice)
@@ -1444,6 +1482,8 @@ def generate_chromium_preset(
         fidelity_note = (
             "原生同宿主真机规格（已同步芯片代际 OS 版本、核数/屏幕配对、WebGL 参数/扩展与 WebGPU 档位，搭配字体受限可收窄至出厂系统字体集）"
         )
+    if normalized_ua_versions and not ua_version_matched_kernel:
+        fidelity_note += "；所选 UA 主版本未匹配本机已安装独立内核，已保持本机真实内核主版本以避免 UA 与引擎版本自相矛盾"
 
     return {
         "os_family": target_os,
@@ -1458,6 +1498,9 @@ def generate_chromium_preset(
         "hardware_collision": collision,
         "host_hardware_capped": host_hw_capped,
         "noise_mode": norm_noise_mode,
+        "ua_version_selected": major,
+        "ua_version_matched_kernel": ua_version_matched_kernel,
+        "matched_chromium_version": matched_chromium_version,
         "chromium_platform": chosen_platform,
         "chromium_user_agent": ua,
         "chromium_webgl": chosen_webgl,

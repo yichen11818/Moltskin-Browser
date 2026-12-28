@@ -20,8 +20,10 @@ FontPolicy = Literal["standard", "restricted"]
 AccessPolicy = Literal["standard", "blocked"]
 GeolocationPolicy = Literal["standard", "blocked", "auto", "custom"]
 WebrtcPolicy = Literal["standard", "proxy", "forward", "local", "disabled"]
+DoNotTrackMode = Literal["default", "on", "off"]
+GpuMode = Literal["default", "enabled", "disabled"]
 StartupPage = Literal["default", "dashboard", "blank", "restore", "custom"]
-PROFILE_FORMAT_VERSION = 18
+PROFILE_FORMAT_VERSION = 19
 
 
 class PlatformPreviewSettings(BaseModel):
@@ -57,6 +59,8 @@ class ChromiumWindowSettings(PlatformPreviewSettings):
     chromium_canvas_noise: bool = Field(default=False, strict=True)
     chromium_audio_noise: bool = Field(default=False, strict=True)
     chromium_speech_factory_only: bool = Field(default=False, strict=True)
+    chromium_do_not_track: DoNotTrackMode = "default"
+    chromium_gpu_mode: GpuMode = "default"
 
 
 class ProfileCreate(ChromiumWindowSettings):
@@ -137,6 +141,7 @@ class ChromiumPresetRequest(BaseModel):
     avoid_existing: bool = True
     min_window_size: str = ""
     noise_mode: Literal["stealth", "isolation"] | None = None
+    ua_versions: list[str | int] = Field(default_factory=list, max_length=32)
 
 
 class DuplicateProfileRequest(BaseModel):

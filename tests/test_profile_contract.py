@@ -54,6 +54,8 @@ def settings() -> dict:
         "chromium_canvas_noise": True,
         "chromium_audio_noise": True,
         "chromium_speech_factory_only": True,
+        "chromium_do_not_track": "on",
+        "chromium_gpu_mode": "disabled",
         "badge_text": "DANE TYLER",
         "badge_color": "1e6f63",
     }
@@ -123,13 +125,13 @@ def test_all_settings_survive_duplicate_export_and_import(api):
     assert_settings(duplicated.json()["data"], expected)
 
     exported = api.get("/api/v1/export/profiles").raise_for_status().json()
-    assert exported["version"] == 18
+    assert exported["version"] == 19
     item = next(item for item in exported["profiles"] if item["name"] == "contract source")
     for key, value in expected.items():
         assert item[key] == value, (key, item.get(key), value)
 
     restored_item = {**item, "name": "contract restored"}
-    imported = api.post("/api/v1/import/profiles", json={"version": 18, "profiles": [restored_item]})
+    imported = api.post("/api/v1/import/profiles", json={"version": 19, "profiles": [restored_item]})
     assert imported.status_code == 200, imported.text
     assert imported.json()["data"]["created"] == 1
     profiles = api.get("/api/v1/profiles").raise_for_status().json()["data"]["items"]
@@ -142,6 +144,7 @@ def test_profile_migration_adds_current_columns_and_upgrades_checks(api):
         for column in ("chromium_screen", "chromium_platform", "chromium_webgl",
                        "chromium_canvas_noise", "chromium_audio_noise",
                        "chromium_speech_factory_only",
+                       "chromium_do_not_track", "chromium_gpu_mode",
                        "chromium_hardware_concurrency", "chromium_device_memory",
                        "geolocation_latitude", "geolocation_longitude", "geolocation_accuracy",
                        "webrtc_policy", "webrtc_public_ip", "startup_urls"):
@@ -153,6 +156,7 @@ def test_profile_migration_adds_current_columns_and_upgrades_checks(api):
     assert {"chromium_screen", "chromium_platform", "chromium_webgl",
             "chromium_canvas_noise", "chromium_audio_noise",
             "chromium_speech_factory_only",
+            "chromium_do_not_track", "chromium_gpu_mode",
             "chromium_hardware_concurrency", "chromium_device_memory",
             "geolocation_latitude", "geolocation_longitude", "geolocation_accuracy",
             "webrtc_policy", "webrtc_public_ip", "startup_urls"} <= columns

@@ -176,6 +176,43 @@ def ensure_native_translate_preferences(
         return False
 
 
+def ensure_do_not_track_preference(
+    profile_dir: Path,
+    *,
+    mode: str = "default",
+) -> bool:
+    """Configure Chromium's ``enable_do_not_track`` preference when explicitly set.
+
+    - ``"on"`` writes ``enable_do_not_track: true`` (sends ``DNT: 1`` header and sets ``navigator.doNotTrack = "1"``).
+    - ``"off"`` writes ``enable_do_not_track: false`` (omits ``DNT`` header and keeps ``navigator.doNotTrack = null``).
+    - ``"default"`` leaves existing profile preferences untouched.
+    """
+    if mode == "default":
+        return False
+    desired = mode == "on"
+    try:
+        default_dir = Path(profile_dir) / "Default"
+        default_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        prefs_path = default_dir / "Preferences"
+        prefs: dict[str, object] = {}
+        if prefs_path.is_file():
+            try:
+                loaded = json.loads(prefs_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    prefs = loaded
+            except (OSError, ValueError):
+                return False
+        if prefs.get("enable_do_not_track") is desired:
+            return False
+        prefs["enable_do_not_track"] = desired
+        tmp_path = default_dir / f".Preferences.dnt.{os.getpid()}.tmp"
+        tmp_path.write_text(json.dumps(prefs, ensure_ascii=False), encoding="utf-8")
+        tmp_path.replace(prefs_path)
+        return True
+    except OSError:
+        return False
+
+
 def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
                    chromium_version: str = "", chromium_user_agent: str = "",
                    proxy_server: str | None = None,
@@ -205,6 +242,8 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
                    widevine_cdm_mode: str = "off",
                    widevine_cdm_path: str = "",
                    speech_factory_only: bool = False,
+                   do_not_track: str = "default",
+                   gpu_mode: str = "default",
                    quit_on_last_window_close: bool = True,
                    keep_background_active: bool = False,
                    show_bookmark_bar: bool = True,
@@ -224,6 +263,10 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
         raise ValueError("未知的 WebRTC 策略设置")
     if hardware_reporting not in ("standard", "limited"):
         raise ValueError("未知的硬件信息设置")
+    if do_not_track not in config.CHROMIUM_DO_NOT_TRACK_VALUES:
+        raise ValueError("未知的 Do Not Track 设置")
+    if gpu_mode not in config.CHROMIUM_GPU_MODES:
+        raise ValueError("未知的 GPU 硬件加速模式")
     if canvas_readback not in ("standard", "blocked") or webgl_debug_info not in ("standard", "blocked"):
         raise ValueError("未知的图形隐私设置")
     if chromium_js_heap_mb and chromium_js_heap_mb not in config.CHROMIUM_JS_HEAP_LIMITS:
@@ -288,6 +331,7 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
         enabled=native_tr_active,
         target_lang=native_translate_target_lang or "zh-CN",
     )
+    ensure_do_not_track_preference(profile_dir, mode=do_not_track)
     if not headless and _host_platform_family() == "macos":
         macos_bundle.ensure_browser_app_branded(binary)
     args = [str(binary), f"--user-data-dir={profile_dir.absolute()}", "--no-first-run", "--no-default-browser-check"]
@@ -309,19 +353,30 @@ def prepare_launch(profile_dir: Path, local_fonts: str, headless: bool, *,
             and QUIT_ON_LAST_WINDOW_CLOSE_CAPABILITY in capabilities
         ):
             args.append("--" + QUIT_ON_LAST_WINDOW_CLOSE_CAPABILITY)
+    disable_swiftshader = os.environ.get("MOLTSKIN_DISABLE_SWIFTSHADER", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+    forced_disable_gpu = False
+    if gpu_mode == "disabled":
+        args.append("--disable-gpu")
+        forced_disable_gpu = True
     if _host_platform_family() == "linux":
         args.append("--password-store=basic")
-        forced_disable_gpu = False
-        if not headless and Path("/sys/module/nouveau").is_dir() and not os.environ.get("MOLTSKIN_LINUX_FORCE_GPU"):
+        if (
+            gpu_mode == "default"
+            and not headless
+            and Path("/sys/module/nouveau").is_dir()
+            and not os.environ.get("MOLTSKIN_LINUX_FORCE_GPU")
+        ):
             args.append("--disable-gpu")
             forced_disable_gpu = True
-        disable_swiftshader = os.environ.get("MOLTSKIN_DISABLE_SWIFTSHADER", "").strip().lower() in (
-            "1", "true", "yes", "on",
-        )
         if not disable_swiftshader and (forced_disable_gpu or not _linux_has_gpu_render_node()):
             # Prevent headless/CI Linux hosts without /dev/dri/renderD* from blocklisting
             # WebGL1/2 to null (Issue #135) while keeping 0005 GPU spoofing active.
             args.append("--enable-unsafe-swiftshader")
+    elif forced_disable_gpu and not disable_swiftshader:
+        # Keep WebGL1/2 functional under software fallback when GPU acceleration is disabled.
+        args.append("--enable-unsafe-swiftshader")
     has_rich_badge = PROFILE_BADGE_CAPABILITY in capabilities
     if dock_badge and not headless and DOCK_BADGE_CAPABILITY in capabilities:
         clean_badge = re.sub(r"[\r\n\t\x00]+", " ", str(dock_badge)).strip()[:24]

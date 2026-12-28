@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS profile_modules (
   module      TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS profile_compat_meta (
+  profile_id    TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  adspower_json TEXT NOT NULL DEFAULT '{}',
+  updated_at    TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS proxies (
   id              TEXT PRIMARY KEY,
   name            TEXT NOT NULL,
@@ -117,6 +123,8 @@ CREATE TABLE IF NOT EXISTS profiles (
   chromium_canvas_noise INTEGER NOT NULL DEFAULT 0 CHECK (chromium_canvas_noise IN (0,1)),
   chromium_audio_noise INTEGER NOT NULL DEFAULT 0 CHECK (chromium_audio_noise IN (0,1)),
   chromium_speech_factory_only INTEGER NOT NULL DEFAULT 0 CHECK (chromium_speech_factory_only IN (0,1)),
+  chromium_do_not_track TEXT NOT NULL DEFAULT 'default' CHECK (chromium_do_not_track IN ('default','on','off')),
+  chromium_gpu_mode TEXT NOT NULL DEFAULT 'default' CHECK (chromium_gpu_mode IN ('default','enabled','disabled')),
   startup_page     TEXT NOT NULL DEFAULT 'default' CHECK (startup_page IN ('default','dashboard','blank','restore','custom')),
   startup_urls     TEXT NOT NULL DEFAULT '[]',
   block_images     INTEGER NOT NULL DEFAULT 0 CHECK (block_images IN (0,1)),
@@ -2323,6 +2331,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "chromium_canvas_noise": "INTEGER NOT NULL DEFAULT 0 CHECK (chromium_canvas_noise IN (0,1))",
         "chromium_audio_noise": "INTEGER NOT NULL DEFAULT 0 CHECK (chromium_audio_noise IN (0,1))",
         "chromium_speech_factory_only": "INTEGER NOT NULL DEFAULT 0 CHECK (chromium_speech_factory_only IN (0,1))",
+        "chromium_do_not_track": "TEXT NOT NULL DEFAULT 'default' CHECK (chromium_do_not_track IN ('default','on','off'))",
+        "chromium_gpu_mode": "TEXT NOT NULL DEFAULT 'default' CHECK (chromium_gpu_mode IN ('default','enabled','disabled'))",
         "browser_language": "TEXT NOT NULL DEFAULT ''",
         "browser_timezone": "TEXT NOT NULL DEFAULT ''",
         "locale_auto": "INTEGER NOT NULL DEFAULT 1 CHECK (locale_auto IN (0,1))",
@@ -2421,6 +2431,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
                   chromium_canvas_noise INTEGER NOT NULL DEFAULT 0 CHECK (chromium_canvas_noise IN (0,1)),
                   chromium_audio_noise INTEGER NOT NULL DEFAULT 0 CHECK (chromium_audio_noise IN (0,1)),
                   chromium_speech_factory_only INTEGER NOT NULL DEFAULT 0 CHECK (chromium_speech_factory_only IN (0,1)),
+                  chromium_do_not_track TEXT NOT NULL DEFAULT 'default' CHECK (chromium_do_not_track IN ('default','on','off')),
+                  chromium_gpu_mode TEXT NOT NULL DEFAULT 'default' CHECK (chromium_gpu_mode IN ('default','enabled','disabled')),
                   startup_page     TEXT NOT NULL DEFAULT 'default' CHECK (startup_page IN ('default','dashboard','blank','restore','custom')),
                   startup_urls     TEXT NOT NULL DEFAULT '[]',
                   block_images     INTEGER NOT NULL DEFAULT 0 CHECK (block_images IN (0,1)),

@@ -5912,7 +5912,15 @@
     "留空自动跟随代理出口 IP（支持 IPv4 / IPv6）": "Dejar vacío para usar la IP de salida del proxy (IPv4 / IPv6)",
     "仅在「按代理出口保护 WebRTC」模式下生效；留空时自动取所绑代理的出口 IP。": "Solo aplica en modo WebRTC por proxy; si está vacío, usa automáticamente la IP de salida del proxy.",
     "转发模式（不合成假 IP）": "Modo reenvío (sin IP sintética)",
-    "本地真实接口": "Interfaces locales reales"
+    "本地真实接口": "Interfaces locales reales",
+    "跟随默认": "Predeterminado",
+    "开启（发送 DNT: 1）": "Activado (enviar DNT: 1)",
+    "关闭（不发送 DNT）": "Desactivado (no enviar DNT)",
+    "控制 HTTP DNT 请求头与 navigator.doNotTrack，多数真实用户保持默认。": "Controla el encabezado HTTP DNT y navigator.doNotTrack; la mayoría de los usuarios reales mantienen el valor predeterminado.",
+    "GPU 硬件加速": "Aceleración por hardware GPU",
+    "强制开启": "Forzar activado",
+    "关闭硬件加速": "Desactivar aceleración GPU",
+    "关闭后追加 --disable-gpu 并保留软件 WebGL 回退，适合多开省显存或远程桌面环境。": "Añade --disable-gpu manteniendo respaldo WebGL por software; útil para ahorrar VRAM en múltiples ventanas o escritorio remoto."
   },
   "tpl": [
     [

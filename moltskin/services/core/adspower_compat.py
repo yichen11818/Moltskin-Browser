@@ -25,6 +25,7 @@ from __future__ import annotations
 import datetime as dt
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import re
 import sqlite3
 from threading import Lock, Thread
@@ -54,6 +55,285 @@ DEFAULT_BRIDGE_PORT = 50325
 MAX_BRIDGE_BODY_BYTES = 2 * 1024 * 1024  # 2 MiB
 
 _DIRECT_PROXY_TYPES = frozenset({"", "noproxy", "none", "no_proxy", "direct", "local"})
+_MAC_ADDRESS_RE = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")
+_DEVICE_NAME_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+_BROWSER_LANG_BY_LOWER = {lang.lower(): lang for lang in config.CHROMIUM_BROWSER_LANGUAGES}
+
+
+def _generate_random_mac() -> str:
+    raw = bytearray(os.urandom(6))
+    # Set locally administered bit (0x02) and clear multicast bit (0x01).
+    raw[0] = (raw[0] | 0x02) & 0xFE
+    return ":".join(f"{b:02X}" for b in raw)
+
+
+def _generate_device_name() -> str:
+    raw = os.urandom(7)
+    suffix = "".join(_DEVICE_NAME_ALPHABET[b % len(_DEVICE_NAME_ALPHABET)] for b in raw)
+    return f"DESKTOP-{suffix}"
+
+
+def _load_compat_meta(conn: sqlite3.Connection, profile_id: str) -> dict[str, Any]:
+    try:
+        row = conn.execute(
+            "SELECT adspower_json FROM profile_compat_meta WHERE profile_id=?",
+            (profile_id,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return {}
+    if not row or not row["adspower_json"]:
+        return {}
+    try:
+        parsed = json.loads(row["adspower_json"])
+        return parsed if isinstance(parsed, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _save_compat_meta(conn: sqlite3.Connection, profile_id: str, meta: dict[str, Any], ts: str) -> None:
+    if not meta:
+        return
+    conn.execute(
+        "INSERT INTO profile_compat_meta(profile_id, adspower_json, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(profile_id) DO UPDATE SET adspower_json=excluded.adspower_json, updated_at=excluded.updated_at",
+        (profile_id, json.dumps(meta, ensure_ascii=False), ts),
+    )
+
+
+def _parse_adspower_fingerprint_config(
+    raw_cfg: Any,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], str | None]:
+    """Parse AdsPower ``fingerprint_config`` into ``(profile_fields, compat_meta, hints, error)``.
+
+    Native Chromium-backed fields map directly onto Moltskin profile columns
+    (UA, DNT, GPU mode, 5-mode WebRTC + custom public IP, language, timezone,
+    hardware concurrency/memory, Canvas/Audio noise, WebGL debug info, fonts,
+    geolocation). Legacy/metadata-only AdsPower knobs that modern Chromium 159
+    sandboxes do not expose to websites (``mac_address_config``, ``device_name``,
+    ``flash``) are validated and stored in ``profile_compat_meta`` without
+    polluting Moltskin's native fingerprint columns. Legacy ``tls``/``cipher_suites``
+    fields are intentionally ignored so native BoringSSL JA3/JA4 stays intact.
+    """
+    if raw_cfg is None or raw_cfg == {}:
+        return {}, {}, {}, None
+    if not isinstance(raw_cfg, dict):
+        return {}, {}, {}, "fingerprint_config must be an object"
+
+    updates: dict[str, Any] = {}
+    compat_meta: dict[str, Any] = {}
+    hints: dict[str, Any] = {}
+
+    # 1. Explicit User-Agent
+    if "ua" in raw_cfg and raw_cfg.get("ua") is not None:
+        custom_ua = str(raw_cfg.get("ua") or "").strip()
+        if custom_ua:
+            try:
+                updates["chromium_user_agent"] = config.validate_chromium_user_agent(custom_ua)
+            except ValueError as exc:
+                return {}, {}, {}, f"Invalid User-Agent: {exc}"
+        else:
+            updates["chromium_user_agent"] = ""
+
+    # 2. random_ua (ua_browser, ua_version array, ua_system_version)
+    raw_rand_ua = raw_cfg.get("random_ua")
+    if isinstance(raw_rand_ua, dict):
+        if "ua_version" in raw_rand_ua and raw_rand_ua["ua_version"] not in (None, "", []):
+            try:
+                ua_versions = config.normalize_ua_versions(raw_rand_ua["ua_version"])
+            except ValueError as exc:
+                return {}, {}, {}, f"Invalid random_ua.ua_version: {exc}"
+            if ua_versions:
+                hints["ua_versions"] = ua_versions
+        raw_sys = raw_rand_ua.get("ua_system_version")
+        sys_items = raw_sys if isinstance(raw_sys, list) else ([raw_sys] if raw_sys else [])
+        for sys_tok in sys_items:
+            fam = chromium_presets.infer_os_family(str(sys_tok or ""))
+            if fam:
+                hints["os_family"] = fam
+                break
+    elif "ua_version" in raw_cfg and raw_cfg.get("ua_version") not in (None, "", []):
+        try:
+            ua_versions = config.normalize_ua_versions(raw_cfg["ua_version"])
+        except ValueError as exc:
+            return {}, {}, {}, f"Invalid ua_version: {exc}"
+        if ua_versions:
+            hints["ua_versions"] = ua_versions
+
+    # 3. Do Not Track (DNT)
+    if "do_not_track" in raw_cfg and raw_cfg.get("do_not_track") is not None:
+        raw_dnt = raw_cfg["do_not_track"]
+        if isinstance(raw_dnt, bool):
+            updates["chromium_do_not_track"] = "on" if raw_dnt else "off"
+        else:
+            dnt_s = str(raw_dnt).strip().lower()
+            if dnt_s in ("", "default"):
+                updates["chromium_do_not_track"] = "default"
+            elif dnt_s in ("true", "1", "on", "enable", "enabled"):
+                updates["chromium_do_not_track"] = "on"
+            elif dnt_s in ("false", "0", "off", "disable", "disabled"):
+                updates["chromium_do_not_track"] = "off"
+            else:
+                return {}, {}, {}, f"Invalid do_not_track value: {raw_dnt}"
+
+    # 4. GPU hardware acceleration switch
+    if "gpu" in raw_cfg and raw_cfg.get("gpu") is not None:
+        raw_gpu = raw_cfg["gpu"]
+        if isinstance(raw_gpu, bool):
+            updates["chromium_gpu_mode"] = "enabled" if raw_gpu else "disabled"
+        else:
+            gpu_s = str(raw_gpu).strip().lower()
+            if gpu_s in ("", "0", "default", "auto"):
+                updates["chromium_gpu_mode"] = "default"
+            elif gpu_s in ("1", "on", "enable", "enabled", "true"):
+                updates["chromium_gpu_mode"] = "enabled"
+            elif gpu_s in ("2", "off", "disable", "disabled", "false"):
+                updates["chromium_gpu_mode"] = "disabled"
+            else:
+                return {}, {}, {}, f"Invalid gpu value: {raw_gpu}"
+
+    # 5. WebRTC policy & custom public IP (5-mode support from #169)
+    # Note: legacy tls_switch/tls/cipher_suites fields are intentionally ignored to preserve
+    # authentic BoringSSL JA3/JA4 fingerprints.
+    webrtc_updates, webrtc_err = _parse_adspower_webrtc_fields(raw_cfg)
+    if webrtc_err:
+        return {}, {}, {}, webrtc_err
+    updates.update(webrtc_updates)
+
+    # 7. Language & timezone
+    if "language" in raw_cfg and raw_cfg.get("language") not in (None, "", []):
+        raw_langs = raw_cfg["language"]
+        lang_items = raw_langs if isinstance(raw_langs, list) else [raw_langs]
+        for cand in lang_items:
+            c_low = str(cand or "").strip().lower()
+            if c_low in _BROWSER_LANG_BY_LOWER:
+                updates["browser_language"] = _BROWSER_LANG_BY_LOWER[c_low]
+                updates["locale_auto"] = 0
+                break
+    auto_tz = raw_cfg.get("automatic_timezone")
+    if auto_tz is not None and str(auto_tz).strip().lower() in ("1", "true"):
+        updates["locale_auto"] = 1
+    elif "timezone" in raw_cfg and raw_cfg.get("timezone"):
+        tz = str(raw_cfg["timezone"]).strip()
+        if not config.valid_browser_timezone(tz):
+            return {}, {}, {}, f"Invalid timezone: {tz}"
+        updates["browser_timezone"] = tz
+        updates["locale_auto"] = 0
+
+    # 8. Hardware concurrency & device memory
+    if "hardware_concurrency" in raw_cfg and raw_cfg.get("hardware_concurrency") not in (None, "", "default"):
+        try:
+            cores = int(raw_cfg["hardware_concurrency"])
+        except (TypeError, ValueError):
+            return {}, {}, {}, f"Invalid hardware_concurrency: {raw_cfg['hardware_concurrency']}"
+        if cores in config.CHROMIUM_HARDWARE_CONCURRENCY_VALUES:
+            updates["chromium_hardware_concurrency"] = cores
+    if "device_memory" in raw_cfg and raw_cfg.get("device_memory") not in (None, "", "default"):
+        try:
+            mem = int(raw_cfg["device_memory"])
+        except (TypeError, ValueError):
+            return {}, {}, {}, f"Invalid device_memory: {raw_cfg['device_memory']}"
+        if mem in config.CHROMIUM_DEVICE_MEMORY_VALUES:
+            updates["chromium_device_memory"] = mem
+
+    # 9. Canvas / Audio noise, WebGL debug info, local fonts, geolocation
+    if "canvas" in raw_cfg and raw_cfg.get("canvas") is not None:
+        cv = str(raw_cfg["canvas"]).strip().lower()
+        if cv in ("1", "true", "noise"):
+            updates["chromium_canvas_noise"] = 1
+        elif cv in ("0", "false", "real", "off"):
+            updates["chromium_canvas_noise"] = 0
+    if "audio" in raw_cfg and raw_cfg.get("audio") is not None:
+        av = str(raw_cfg["audio"]).strip().lower()
+        if av in ("1", "true", "noise"):
+            updates["chromium_audio_noise"] = 1
+        elif av in ("0", "false", "real", "off"):
+            updates["chromium_audio_noise"] = 0
+    if "webgl" in raw_cfg and raw_cfg.get("webgl") is not None:
+        wv = str(raw_cfg["webgl"]).strip().lower()
+        if wv in ("0", "blocked", "off"):
+            updates["webgl_debug_info"] = "blocked"
+        elif wv in ("1", "2", "3", "standard", "real", "noise"):
+            updates["webgl_debug_info"] = "standard"
+    if "fonts" in raw_cfg and raw_cfg.get("fonts") is not None:
+        fv = raw_cfg["fonts"]
+        if isinstance(fv, str) and fv.strip().lower() in ("all", "standard"):
+            updates["local_fonts"] = "standard"
+        else:
+            updates["local_fonts"] = "restricted"
+    loc_mode = str(raw_cfg.get("location") or "").strip().lower()
+    if loc_mode == "block":
+        updates["geolocation"] = "blocked"
+    elif "latitude" in raw_cfg and "longitude" in raw_cfg and raw_cfg.get("latitude") not in (None, "") and raw_cfg.get("longitude") not in (None, ""):
+        try:
+            lat = float(raw_cfg["latitude"])
+            lon = float(raw_cfg["longitude"])
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                raise ValueError("out of range")
+        except (TypeError, ValueError):
+            return {}, {}, {}, "Invalid geolocation latitude/longitude"
+        updates["geolocation"] = "custom"
+        updates["geolocation_latitude"] = lat
+        updates["geolocation_longitude"] = lon
+    elif str(raw_cfg.get("location_switch") or "").strip().lower() in ("1", "true"):
+        updates["geolocation"] = "auto"
+
+    # 10. Metadata-only AdsPower knobs (stored in profile_compat_meta; not web-exposed in Chromium 159)
+    if "mac_address_config" in raw_cfg and raw_cfg.get("mac_address_config") is not None:
+        raw_mac = raw_cfg["mac_address_config"]
+        if isinstance(raw_mac, str):
+            mac_str = raw_mac.strip()
+            if mac_str and not _MAC_ADDRESS_RE.fullmatch(mac_str):
+                return {}, {}, {}, f"Invalid MAC address: {mac_str}"
+            compat_meta["mac_address_config"] = (
+                {"model": "2", "address": mac_str.replace("-", ":").upper()}
+                if mac_str
+                else {"model": "0", "address": ""}
+            )
+        elif isinstance(raw_mac, dict):
+            model = str(raw_mac.get("model", "0")).strip()
+            if model not in ("0", "1", "2"):
+                return {}, {}, {}, f"Invalid mac_address_config.model: {model}"
+            addr = str(raw_mac.get("address") or "").strip()
+            if model == "2":
+                if not _MAC_ADDRESS_RE.fullmatch(addr):
+                    return {}, {}, {}, f"Invalid mac_address_config.address: {addr}"
+                addr = addr.replace("-", ":").upper()
+            elif model == "1":
+                if addr:
+                    if not _MAC_ADDRESS_RE.fullmatch(addr):
+                        return {}, {}, {}, f"Invalid mac_address_config.address: {addr}"
+                    addr = addr.replace("-", ":").upper()
+                else:
+                    addr = _generate_random_mac()
+            else:
+                addr = ""
+            compat_meta["mac_address_config"] = {"model": model, "address": addr}
+        else:
+            return {}, {}, {}, "mac_address_config must be an object or MAC string"
+
+    if "device_name" in raw_cfg or "device_name_switch" in raw_cfg:
+        sw = str(raw_cfg.get("device_name_switch") or "").strip().lower()
+        raw_dn = raw_cfg.get("device_name")
+        dn = str(raw_dn or "").strip()
+        if dn:
+            if len(dn) > 64 or not dn.isascii() or not dn.isprintable():
+                return {}, {}, {}, "Invalid device_name (max 64 printable ASCII characters)"
+            compat_meta["device_name"] = dn
+            compat_meta["device_name_switch"] = sw or "2"
+        elif sw in ("1", "true", "random"):
+            compat_meta["device_name"] = _generate_device_name()
+            compat_meta["device_name_switch"] = "1"
+        elif raw_dn == "" or sw in ("0", "false"):
+            compat_meta["device_name"] = ""
+            compat_meta["device_name_switch"] = "0"
+
+    if "flash" in raw_cfg and raw_cfg.get("flash") is not None:
+        fl = str(raw_cfg.get("flash") or "").strip().lower()
+        if fl not in ("allow", "block", ""):
+            return {}, {}, {}, f"Invalid flash value: {raw_cfg.get('flash')} (expected 'allow' or 'block')"
+        compat_meta["flash"] = fl or "block"
+
+    return updates, compat_meta, hints, None
 
 
 def _parse_adspower_webrtc_fields(fp_cfg: dict[str, Any]) -> tuple[dict[str, str], str | None]:
@@ -109,11 +389,13 @@ def _assert_profile_allowed(profile_id: str, allowed_profile_ids: frozenset[str]
 def _profile_base_query() -> str:
     return (
         "SELECT p.*, g.name AS group_name, "
+        "cm.adspower_json AS compat_adspower_json, "
         "px.name AS px_name, px.protocol AS px_protocol, px.host AS px_host, "
         "px.port AS px_port, px.username AS px_username, px.exit_ip AS px_exit_ip, "
         "px.country AS px_country, px.timezone AS px_timezone "
         "FROM profiles p "
         "LEFT JOIN groups g ON g.id = p.group_id "
+        "LEFT JOIN profile_compat_meta cm ON cm.profile_id = p.id "
         "LEFT JOIN proxies px ON px.id = p.proxy_id"
     )
 
@@ -195,6 +477,33 @@ def serialize_adspower_user(row: sqlite3.Row, *, seq: int = 1) -> dict[str, Any]
             domain_name = first_url
 
     ext_id = (row["external_id"] if "external_id" in row.keys() else "") or ""
+    compat_meta: dict[str, Any] = {}
+    if "compat_adspower_json" in row.keys() and row["compat_adspower_json"]:
+        try:
+            parsed_meta = json.loads(row["compat_adspower_json"])
+            if isinstance(parsed_meta, dict):
+                compat_meta = parsed_meta
+        except json.JSONDecodeError:
+            compat_meta = {}
+    row_keys = set(row.keys())
+    fp_summary: dict[str, Any] = {
+        "ua": row["chromium_user_agent"] or "",
+        "webrtc": row["webrtc_policy"] or "standard",
+        "webrtc_public_ip": (row["webrtc_public_ip"] or "") if "webrtc_public_ip" in row_keys else "",
+        "do_not_track": (
+            {"on": "true", "off": "false"}.get(str(row["chromium_do_not_track"] or "default"), "default")
+            if "chromium_do_not_track" in row_keys
+            else "default"
+        ),
+        "gpu": (
+            {"enabled": "1", "disabled": "2"}.get(str(row["chromium_gpu_mode"] or "default"), "0")
+            if "chromium_gpu_mode" in row_keys
+            else "0"
+        ),
+    }
+    for meta_key in ("mac_address_config", "device_name", "device_name_switch", "flash"):
+        if meta_key in compat_meta:
+            fp_summary[meta_key] = compat_meta[meta_key]
     return {
         "user_id": row["id"],
         "serial_number": str(seq),
@@ -210,6 +519,7 @@ def serialize_adspower_user(row: sqlite3.Row, *, seq: int = 1) -> dict[str, Any]
         "ip": row["px_exit_ip"] or row["px_host"] or "",
         "ip_country": (row["px_country"] or "").lower(),
         "sys_app_cate_id": "0",
+        "fingerprint_config": fp_summary,
     }
 
 
@@ -483,16 +793,10 @@ def op_user_create(payload: dict[str, Any] | None = None) -> dict[str, Any]:
     raw_name = re.sub(r"[\r\n\t\x00]+", " ", str(body.get("name") or "")).strip()[:120] or "AdsPower Profile"
     group_id_raw = str(body.get("group_id") or "").strip()
     startup_urls = _normalize_open_urls(body)
-    fp_cfg = body.get("fingerprint_config") if isinstance(body.get("fingerprint_config"), dict) else {}
-    custom_ua = str(fp_cfg.get("ua") or "").strip()
-    if custom_ua:
-        try:
-            custom_ua = config.validate_chromium_user_agent(custom_ua)
-        except ValueError as exc:
-            return _err(f"Invalid User-Agent: {exc}")
-    webrtc_updates, webrtc_err = _parse_adspower_webrtc_fields(fp_cfg)
-    if webrtc_err:
-        return _err(webrtc_err)
+    fp_updates, compat_meta, fp_hints, fp_err = _parse_adspower_fingerprint_config(body.get("fingerprint_config"))
+    if fp_err:
+        return _err(fp_err)
+    custom_ua = str(fp_updates.get("chromium_user_agent") or "").strip()
 
     parsed_cookies: list[dict[str, Any]] = []
     if body.get("cookie") not in (None, "", []):
@@ -515,8 +819,12 @@ def op_user_create(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                 group_id = str(g_row["id"])
 
         used_sigs = chromium_presets.load_existing_hardware_signatures(conn)
-        os_fam = chromium_presets.infer_os_family(custom_ua) or "auto"
-        preset = chromium_presets.generate_chromium_preset(os_fam, exclude_signatures=used_sigs)
+        os_fam = chromium_presets.infer_os_family(custom_ua) or str(fp_hints.get("os_family") or "auto")
+        preset = chromium_presets.generate_chromium_preset(
+            os_fam,
+            exclude_signatures=used_sigs,
+            ua_versions=fp_hints.get("ua_versions"),
+        )
         final_name = db.available_profile_name(conn, raw_name)
         user_data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
 
@@ -528,29 +836,53 @@ def op_user_create(payload: dict[str, Any] | None = None) -> dict[str, Any]:
 
         from . import profile_defaults
 
+        matched_kernel = (
+            str(preset.get("matched_chromium_version") or "")
+            if (fp_hints.get("ua_versions") and preset.get("ua_version_matched_kernel"))
+            else ""
+        )
         policies = profile_defaults.normalize_new_profile_policies(
             has_proxy=bool(proxy_id),
+            webrtc_policy=fp_updates.get("webrtc_policy"),
+            explicit_webrtc="webrtc_policy" in fp_updates,
             chromium_user_agent=custom_ua or str(preset.get("chromium_user_agent") or ""),
-            explicit_user_agent=bool(custom_ua),
+            explicit_user_agent=bool(custom_ua or matched_kernel),
             cross_os_simulated=bool(preset.get("cross_os_simulated")),
+            local_fonts=fp_updates.get("local_fonts"),
         )
         eff_local_fonts = policies["local_fonts"]
-        eff_webrtc = policies["webrtc_policy"]
-        eff_canvas_noise = int(policies["chromium_canvas_noise"])
-        eff_audio_noise = int(policies["chromium_audio_noise"])
+        eff_cores = int(fp_updates.get("chromium_hardware_concurrency") or preset.get("chromium_hardware_concurrency") or 0)
+        eff_platform = preset.get("chromium_platform") or ""
+        eff_webgl = preset.get("chromium_webgl") or ""
         eff_ua = policies["chromium_user_agent"]
+        if chromium_presets.compatibility_error(eff_platform, eff_webgl, hardware_concurrency=eff_cores, user_agent=eff_ua):
+            eff_cores = int(preset.get("chromium_hardware_concurrency") or 0)
+
+        eff_webrtc = policies["webrtc_policy"]
+        eff_webrtc_public_ip = str(fp_updates.get("webrtc_public_ip") or "")
+        eff_canvas_noise = int(fp_updates.get("chromium_canvas_noise", int(policies["chromium_canvas_noise"])))
+        eff_audio_noise = int(fp_updates.get("chromium_audio_noise", int(policies["chromium_audio_noise"])))
+        eff_geo = fp_updates.get("geolocation") or preset.get("geolocation") or "standard"
+        eff_geo_lat = fp_updates.get("geolocation_latitude")
+        eff_geo_lon = fp_updates.get("geolocation_longitude")
+        eff_lang = str(fp_updates.get("browser_language") or "")
+        eff_tz = str(fp_updates.get("browser_timezone") or "")
+        eff_locale_auto = int(fp_updates.get("locale_auto", 0 if (eff_lang or eff_tz) else 1))
+        eff_chromium_version = matched_kernel
 
         conn.execute(
             "INSERT INTO profiles(id, name, group_id, proxy_id, tags, remark, os, "
             "fingerprint, user_data_dir, headless, status, created_at, updated_at, sort_order, "
-            "engine, local_fonts, media_capture, geolocation, webrtc_policy, webrtc_public_ip, "
+            "engine, chromium_version, local_fonts, media_capture, geolocation, geolocation_latitude, geolocation_longitude, "
+            "webrtc_policy, webrtc_public_ip, webgl_debug_info, "
             "startup_page, startup_urls, block_images, "
             "social_platform, account_username, account_password, totp_secret, "
             "chromium_hardware_concurrency, chromium_device_memory, "
             "browser_language, browser_timezone, locale_auto, browser_window_size, chromium_screen, "
-            "chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, chromium_user_agent) "
-            "VALUES (?, ?, ?, ?, '[]', ?, 'native', '{}', ?, 0, 'ready', ?, ?, ?, 'chromium', "
-            "?, 'standard', ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, '', '', 1, ?, ?, ?, ?, ?, ?, ?)",
+            "chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, "
+            "chromium_do_not_track, chromium_gpu_mode, chromium_user_agent) "
+            "VALUES (?, ?, ?, ?, '[]', ?, 'native', '{}', ?, 0, 'ready', ?, ?, ?, 'chromium', ?, "
+            "?, 'standard', ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 profile_id,
                 final_name,
@@ -561,26 +893,37 @@ def op_user_create(payload: dict[str, Any] | None = None) -> dict[str, Any]:
                 ts,
                 ts,
                 next_ord,
+                eff_chromium_version,
                 eff_local_fonts,
-                preset.get("geolocation") or "standard",
-                webrtc_updates.get("webrtc_policy") or eff_webrtc,
-                webrtc_updates.get("webrtc_public_ip") or "",
+                eff_geo,
+                eff_geo_lat,
+                eff_geo_lon,
+                eff_webrtc,
+                eff_webrtc_public_ip,
+                fp_updates.get("webgl_debug_info") or "standard",
                 "custom" if startup_urls else "default",
                 json.dumps(startup_urls, ensure_ascii=False),
                 acc_user,
                 encrypt(acc_pass) or "" if acc_pass else "",
                 encrypt(totp_raw) or "" if totp_raw else "",
-                int(preset.get("chromium_hardware_concurrency") or 0),
-                int(preset.get("chromium_device_memory") or 0),
+                eff_cores,
+                int(fp_updates.get("chromium_device_memory") or preset.get("chromium_device_memory") or 0),
+                eff_lang,
+                eff_tz,
+                eff_locale_auto,
                 preset.get("browser_window_size") or "",
                 preset.get("chromium_screen") or "",
-                preset.get("chromium_platform") or "",
-                preset.get("chromium_webgl") or "",
+                eff_platform,
+                eff_webgl,
                 eff_canvas_noise,
                 eff_audio_noise,
+                fp_updates.get("chromium_do_not_track") or "default",
+                fp_updates.get("chromium_gpu_mode") or "default",
                 eff_ua,
             ),
         )
+        if compat_meta:
+            _save_compat_meta(conn, profile_id, compat_meta, ts)
         db.mount_default_extensions(conn, profile_id)
         if parsed_cookies:
             cookie_store.write_cookies(user_data_dir, parsed_cookies, mode="replace", engine="chromium")
@@ -659,13 +1002,38 @@ def op_user_update(
             if should_upd:
                 updates.append("proxy_id=?")
                 vals.append(px_id)
-        if isinstance(body.get("fingerprint_config"), dict):
-            webrtc_updates, webrtc_err = _parse_adspower_webrtc_fields(body["fingerprint_config"])
-            if webrtc_err:
-                return _err(webrtc_err)
-            for col_name, col_val in webrtc_updates.items():
+        if "fingerprint_config" in body and body.get("fingerprint_config") is not None:
+            fp_updates, compat_meta, fp_hints, fp_err = _parse_adspower_fingerprint_config(body.get("fingerprint_config"))
+            if fp_err:
+                return _err(fp_err)
+            if fp_hints.get("ua_versions") and "chromium_user_agent" not in fp_updates:
+                inferred_os = (
+                    str(fp_hints.get("os_family") or "")
+                    or chromium_presets.infer_os_family(str(row["chromium_platform"] or ""))
+                    or chromium_presets.infer_os_family(str(row["chromium_user_agent"] or ""))
+                    or "auto"
+                )
+                rand_preset = chromium_presets.generate_chromium_preset(
+                    inferred_os,
+                    ua_versions=fp_hints["ua_versions"],
+                )
+                if rand_preset.get("ua_version_matched_kernel") and rand_preset.get("matched_chromium_version"):
+                    fp_updates["chromium_version"] = str(rand_preset["matched_chromium_version"])
+                    fp_updates["chromium_user_agent"] = rand_preset["chromium_user_agent"]
+            next_plat = str(row["chromium_platform"] or "")
+            next_webgl = str(row["chromium_webgl"] or "")
+            next_cores = int(fp_updates.get("chromium_hardware_concurrency", row["chromium_hardware_concurrency"] or 0))
+            next_ua = str(fp_updates.get("chromium_user_agent", row["chromium_user_agent"] or ""))
+            if err_msg := chromium_presets.compatibility_error(
+                next_plat, next_webgl, hardware_concurrency=next_cores, user_agent=next_ua
+            ):
+                return _err(err_msg)
+            for col_name, col_val in fp_updates.items():
                 updates.append(f"{col_name}=?")
                 vals.append(col_val)
+            if compat_meta:
+                merged_meta = {**_load_compat_meta(conn, pid), **compat_meta}
+                _save_compat_meta(conn, pid, merged_meta, ts)
 
         conn.execute(f"UPDATE profiles SET {', '.join(updates)} WHERE id=?", (*vals, pid))
 

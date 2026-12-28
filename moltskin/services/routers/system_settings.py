@@ -181,6 +181,16 @@ def _profile_export(ids: list[str] | None = None):
                     if "chromium_speech_factory_only" in row.keys()
                     else False
                 ),
+                "chromium_do_not_track": (
+                    str(row["chromium_do_not_track"] or "default")
+                    if "chromium_do_not_track" in row.keys()
+                    else "default"
+                ),
+                "chromium_gpu_mode": (
+                    str(row["chromium_gpu_mode"] or "default")
+                    if "chromium_gpu_mode" in row.keys()
+                    else "default"
+                ),
                 "startup_page": row["startup_page"],
                 "startup_urls": json.loads(row["startup_urls"] or "[]"),
                 "block_images": bool(row["block_images"]),
@@ -208,6 +218,12 @@ def _profile_export(ids: list[str] | None = None):
         )
     version = 1
     if any(
+        item["chromium_do_not_track"] != "default"
+        or item["chromium_gpu_mode"] != "default"
+        for item in items
+    ):
+        version = 19
+    elif any(
         item["webrtc_policy"] in ("forward", "local")
         or item["webrtc_public_ip"]
         for item in items
@@ -338,9 +354,9 @@ def _store_import_profile(item: Any) -> str:
                 "geolocation, geolocation_latitude, geolocation_longitude, geolocation_accuracy, webrtc_policy, webrtc_public_ip, "
                 "startup_page, startup_urls, block_images, chromium_js_heap_mb, chromium_mute_audio, chromium_renderer_limit, "
                 "chromium_hardware_concurrency, chromium_device_memory, "
-                "browser_language, browser_timezone, browser_window_size, chromium_screen, chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, chromium_speech_factory_only, chromium_user_agent, "
+                "browser_language, browser_timezone, browser_window_size, chromium_screen, chromium_platform, chromium_webgl, chromium_canvas_noise, chromium_audio_noise, chromium_speech_factory_only, chromium_do_not_track, chromium_gpu_mode, chromium_user_agent, "
                 "preview_platform, preview_platform_version, preview_architecture, canvas_readback, webgl_debug_info, hardware_reporting, badge_text, badge_color) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     profile_id,
                     name,
@@ -381,6 +397,8 @@ def _store_import_profile(item: Any) -> str:
                     int(item.chromium_canvas_noise),
                     int(item.chromium_audio_noise),
                     int(item.chromium_speech_factory_only),
+                    item.chromium_do_not_track,
+                    item.chromium_gpu_mode,
                     item.chromium_user_agent,
                     item.preview_platform,
                     item.preview_platform_version,

@@ -44,6 +44,9 @@ CHROMIUM_RENDERER_LIMITS = (2, 4, 8)
 CHROMIUM_HARDWARE_CONCURRENCY_VALUES = (4, 6, 8, 10, 11, 12, 14, 16, 18)
 CHROMIUM_DEVICE_MEMORY_VALUES = (2, 4, 8)
 CHROMIUM_WEBRTC_POLICIES = ("standard", "proxy", "forward", "local", "disabled")
+CHROMIUM_DO_NOT_TRACK_VALUES = ("default", "on", "off")
+CHROMIUM_GPU_MODES = ("default", "enabled", "disabled")
+MAX_UA_VERSION_POOL_ITEMS = 32
 PreviewPlatform = Literal["Windows", "macOS", "Linux"]
 PreviewArchitecture = Literal["arm64", "x86_64"]
 PREVIEW_PLATFORMS = get_args(PreviewPlatform)
@@ -359,6 +362,39 @@ def validate_webrtc_public_ip(value: str) -> str:
         return str(address)
     except ValueError as exc:
         raise ValueError("WebRTC 公网 IP 格式无效") from exc
+
+
+def normalize_ua_versions(raw: object) -> list[str]:
+    """Validate and normalize a list of Chrome major versions for UA randomization."""
+    if raw is None:
+        return []
+    if isinstance(raw, (str, int)):
+        items = [p.strip() for p in str(raw).split(",") if p.strip()]
+    elif isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    else:
+        raise ValueError("ua_versions 必须是版本号数组。")
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for entry in items:
+        if isinstance(entry, bool):
+            raise ValueError("ua_versions 不能包含布尔值。")
+        text = str(entry or "").strip()
+        if not text:
+            continue
+        parts = text.split(".")
+        if len(parts) > 4 or not all(p.isdigit() for p in parts):
+            raise ValueError(f"无效的 UA 版本号：{text}")
+        major_num = int(parts[0])
+        if not 80 <= major_num <= 299:
+            raise ValueError(f"UA 主版本号超出支持范围（80–299）：{major_num}")
+        major = str(major_num)
+        if major not in seen:
+            seen.add(major)
+            cleaned.append(major)
+    if len(cleaned) > MAX_UA_VERSION_POOL_ITEMS:
+        raise ValueError(f"ua_versions 最多支持 {MAX_UA_VERSION_POOL_ITEMS} 个版本。")
+    return cleaned
 
 
 MAX_STARTUP_URLS = 10

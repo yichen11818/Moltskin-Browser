@@ -202,6 +202,16 @@ def serialize_profile(
         "chromium_canvas_noise": bool(row["chromium_canvas_noise"]),
         "chromium_audio_noise": bool(row["chromium_audio_noise"]),
         "chromium_speech_factory_only": bool(row["chromium_speech_factory_only"]) if "chromium_speech_factory_only" in row.keys() else False,
+        "chromium_do_not_track": (
+            str(row["chromium_do_not_track"] or "default")
+            if "chromium_do_not_track" in row.keys()
+            else "default"
+        ),
+        "chromium_gpu_mode": (
+            str(row["chromium_gpu_mode"] or "default")
+            if "chromium_gpu_mode" in row.keys()
+            else "default"
+        ),
         "startup_page": row["startup_page"],
         "startup_urls": json.loads(row["startup_urls"] or "[]"),
         "block_images": bool(row["block_images"]),
@@ -479,6 +489,10 @@ def _check_engine_options(
         message = "不支持的 Chromium 平台预设"
     elif window.chromium_webgl and window.chromium_webgl not in config.CHROMIUM_WEBGL_PRESETS:
         message = "不支持的 Chromium 显卡预设"
+    elif window.chromium_do_not_track not in config.CHROMIUM_DO_NOT_TRACK_VALUES:
+        message = "不支持的 Do Not Track 设置"
+    elif window.chromium_gpu_mode not in config.CHROMIUM_GPU_MODES:
+        message = "不支持的 GPU 硬件加速模式"
     elif fingerprint:
         message = "Moltskin Chromium 请使用原生指纹字段而非旧版 fingerprint 对象"
     elif window.chromium_version:
